@@ -20,7 +20,7 @@ apps/
 
 ## 环境
 
-- Node **20.x**（本机 `nvm use 20.20.0`；aigc-mount 仍用 Node 14）
+- Node **20.x**
 - pnpm 10
 
 ## 命令（在仓库根执行）
@@ -120,9 +120,80 @@ import { startEngine, makeSampleCols } from '@graph/radial-graph/core';
 ## graphData 契约
 
 ```js
-{ cols: [{ id, name, type: point|task|path, speed, items, relNext, coreLinks }], counts }
-// item: { id, name, fullName, sub, badge, cardTag, meta, count, raw }
-//       cardTag：卡片右上角层级标签（胶囊，如「基础 / 进阶」；不传不显示）
+{
+  cols: [Column, Column, ...],   // 数组顺序 = 列从左到右的顺序
+  counts?: Object                // 可选，页面自用统计（总览数量等），引擎不依赖
+}
+```
+
+**Column（列）**
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `id` | string | 建议 | 列标识（导入导出、`wire-delete-exclude`、`column-add` 按它匹配） |
+| `name` | string | 是 | 列头名称 |
+| `type` | `'point' \| 'task' \| 'path'` | 是 | 节点卡片样式类型 |
+| `speed` | number | 否 | 该列滚动速度倍率（默认 1，与全局 `contentSpeed` 相乘） |
+| `items` | Item[] | 是 | 该列节点数组（数组顺序 = 列内顺序） |
+| `relNext` | number[][] | 否 | `relNext[i]` = 本列第 i 个节点连到**下一列**的节点下标数组；缺省/空 = 无连线 |
+| `coreLinks` | number[] | 否 | **仅首列**：圆心连到首列哪些节点的下标；缺省 = 不连圆心 |
+| `actions` / `columnActions` | string[] | 否 | 覆盖该列可用的新增/导入/导出等动作（不传用全局配置） |
+| `actionLabels` | Object | 否 | 覆盖节点操作段文案，如 `{ jump: '查看图谱' }` |
+
+**Item（节点）** —— 除 `name` 外都可选
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | string | 节点标识（导出 / 详情接口用） |
+| `name` | string | 卡片标题 |
+| `fullName` | string | 全名（详情 / 搜索展示） |
+| `sub` | string | 副行文字（如「3 个主题 · 6 个事项」） |
+| `badge` | string | 次要标签 |
+| `cardTag` | string | 卡片右上角层级标签（胶囊，如「基础 / 进阶」；不传不显示） |
+| `meta` | string | 附加说明行 |
+| `count` | number | 数量（卡内数字） |
+| `raw` | Object | 原始业务对象，原样透传（详情 / 自定义操作可读） |
+
+**为什么根是 `{ cols }` 而不是裸数组**
+
+可放 `counts` 等附加字段；与导入 / 导出 JSON 同构（导出的就是 `{ cols: [...] }`，可再导入）；
+组件签名以后加字段不用改。导入的 JSON 文件两种都接受（裸数组或 `{ cols }`），组件 `graph-data` prop 需 `{ cols }`。
+
+**连线规则**
+
+连线只有两种，都按数组下标定义、方向左→右：
+
+| 规则 | 说明 |
+| --- | --- |
+| 圆心 → 首列 | `cols[0].coreLinks`：圆心连到首列哪些节点 |
+| 列 → 下一列 | `cols[ci].relNext`：`relNext[i]` = 本列第 i 个节点连到下一列的下标数组 |
+| 相邻列 | 只连 `ci+1`，不跨列、不反向；一对多 / 多对一都支持 |
+| 去重 | 重复关系自动去重 |
+| 缺省 | 字段缺省或空数组 = 无连线 |
+| 隐藏列穿透 | 图例隐藏中间列后，两端自动直连，不会断线 |
+| 节点 key | `c{列号}i{行号}`，圆心固定 `core:0`（事件 / 导出同格式） |
+| 换序同步 | 列内拖拽换序后，组件自动重排 `relNext` 行/值与 `coreLinks`，并重建连线 |
+
+**运行时增删**
+
+- 端口拖拽新建：只能连「下一个可见列」的节点/端口，同列 / 跨列 / 反向 / 自连会提示；
+  成功后进入内存 `extraRels` 并抛 `wire-create({ fromKey, toKey, fromCi, toCi })`；
+- 连线中点红 ✕ 删除：记录到内存 `removedRels`（本会话不再画），抛
+  `wire-delete({ aKey, bKey, fromCi, toCi, kind })`（`kind: 'core' | 'normal'`）；
+- 这两个修改只在当前会话生效；页面在事件里调后端保存，成功后重新下发 `graph-data`
+  （推荐由关系表生成 `relNext`，避免下标漂移）。
+
+```js
+// 最小示例：两列、首列两个节点连圆心、每个连到下一列一个
+{
+  cols: [
+    { id: 'a', name: '分组', type: 'point',
+      items: [{ id: 'a1', name: '分组 A' }, { id: 'a2', name: '分组 B' }],
+      relNext: [[0], [1]], coreLinks: [0, 1] },
+    { id: 'b', name: '事项', type: 'task',
+      items: [{ id: 'b1', name: '事项 1' }, { id: 'b2', name: '事项 2' }] }
+  ]
+}
 ```
 
 示例：`packages/radial-graph/core/demo/makeSampleCols.js`；压测生成器：`packages/radial-graph/core/demo/makeStressCols.js`。

@@ -860,16 +860,22 @@ export default {
   },
   {
     title: '3. graphData 数据契约',
+    paras: [
+      '根是对象 { cols, counts? }，不是裸数组：可放 counts 等附加字段、与导入/导出 JSON 同构、组件签名以后加字段也不用改。',
+      '导入的 JSON 文件两种都接受：裸数组 [...] 或 { cols: [...] }；组件 graph-data prop 需 { cols }。'
+    ],
     table: {
       head: ['字段', '类型', '说明'],
       rows: [
         ['cols[]', 'Array', '列数组，按从左到右顺序排列'],
-        ['cols[].id', 'String', '列 id（导入导出、按列排除连线用）'],
+        ['cols[].id', 'String', '列 id（导入导出、wire-delete-exclude、column-add 用）'],
         ['cols[].name', 'String', '列头名称'],
         ['cols[].type', 'point | task | path', '节点卡片样式类型'],
-        ['cols[].items', 'Array', '该列节点数组'],
+        ['cols[].speed', 'Number', '该列滚动速度倍率（默认 1）'],
+        ['cols[].items', 'Array', '该列节点数组（顺序即列内顺序）'],
         ['cols[].relNext', 'Array', 'relNext[i]：本列第 i 个节点连到下一列的下标数组'],
-        ['cols[].coreLinks', 'Array', '首列连向圆心的下标数组'],
+        ['cols[].coreLinks', 'Array', '仅首列：圆心连到首列哪些节点'],
+        ['cols[].actions / actionLabels', 'Array / Object', '可选：覆盖该列可用动作 / 操作段文案'],
         ['items[]', 'Object', '节点：{ id, name, fullName, sub, badge, cardTag, meta, count, raw }'],
         ['cardTag', 'String', '卡片右上角层级标签（胶囊，如「基础 / 进阶」；不传不显示）'],
         ['counts', 'Object', '可选，总览数量等页面自用数据']
@@ -878,17 +884,52 @@ export default {
     code: `{
   cols: [
     {
-      id: 'level1', name: '分组', type: 'point',
+      id: 'level1', name: '分组', type: 'point', speed: 1,
       items: [{ id: 'g1', name: '分组 A', sub: '3 个主题', count: 6 }],
-      relNext: [[0, 1]],
-      coreLinks: [0, 1, 2]
+      relNext: [[0, 1]],     // 第 0 个节点 -> 下一列第 0、1 个
+      coreLinks: [0, 1, 2]   // 圆心 -> 首列第 0、1、2 个
     }
   ],
   counts: { groups: 4 }
 }`
   },
   {
-    title: '4. 三层配置怎么分工',
+    title: '4. 节点之间的连线',
+    paras: [
+      '连线只有两种，均按下标定义：圆心 → 首列（coreLinks）；列 ci → 下一列 ci+1（relNext）。方向左到右，箭头指向目标。'
+    ],
+    table: {
+      head: ['规则', '说明'],
+      rows: [
+        ['相邻列', 'relNext 只连下一列，不跨列、不反向；一对多 / 多对一都支持'],
+        ['去重', '重复关系自动去重（relMap）'],
+        ['缺省', 'relNext / coreLinks 缺省或空数组 = 无连线'],
+        ['隐藏列穿透', '图例隐藏中间列后，两端自动直连（reachSet），不会断线'],
+        ['节点 key', 'c{列号}i{行号}；圆心 core:0（事件 / 导出同格式）'],
+        ['换序同步', '列内拖拽换序后，组件自动重排 relNext 行/值与 coreLinks，并重建连线'],
+        ['运行时新增', '端口拖拽只能连「下一个可见列」；同列 / 跨列 / 反向 / 自连会提示；成功后进 extraRels 并抛 wire-create'],
+        ['运行时删除', '中点红 ✕ → removedRels（本会话内不再画）；抛 wire-delete'],
+        ['持久化', '事件里调后端保存；保存后重新下发 graph-data（推荐由关系表生成 relNext，避免下标漂移）']
+      ]
+    },
+    code: `// 一对多 + 多对一
+{
+  cols: [
+    { id: 'a', name: '分组', type: 'point',
+      items: [{ id: 'a1', name: 'A' }, { id: 'a2', name: 'B' }],
+      relNext: [[0, 1], [1]],   // A→1、2；B→2
+      coreLinks: [0, 1] },
+    { id: 'b', name: '事项', type: 'task',
+      items: [{ id: 'b1', name: '1' }, { id: 'b2', name: '2' }] }
+  ]
+}
+
+// 运行时事件
+wire-create({ fromKey, toKey, fromCi, toCi })          // 如 'c0i1' → 'c1i0'
+wire-delete({ aKey, bKey, fromCi, toCi, kind })        // kind: 'core' | 'normal'`
+  },
+  {
+    title: '5. 三层配置怎么分工',
     table: {
       head: ['层', '传法', '用途', '例子'],
       rows: [
@@ -905,7 +946,7 @@ export default {
     ]
   },
   {
-    title: '5. 事件接入（含接管默认窗口）',
+    title: '6. 事件接入（含接管默认窗口）',
     code: `// 节点「新增」：监听后不再弹内置「新增位置」，由页面打开自己的表单
 onNodeAdd(payload) {
   // payload: { key, ci, ii, item, column, isLast, position }
@@ -926,7 +967,7 @@ onColumnAction({ action, ci, column }) { /* 自己开窗口 */ }
     ]
   },
   {
-    title: '6. 实例方法（ref 调用）',
+    title: '7. 实例方法（ref 调用）',
     table: {
       head: ['方法', '参数', '返回', '说明'],
       rows: [
@@ -945,7 +986,7 @@ this.$refs.graph.setColumnVisible(1, false);
 const hidden = this.$refs.graph.getHiddenCols();`
   },
   {
-    title: '7. 插槽',
+    title: '8. 插槽',
     table: {
       head: ['插槽', '说明'],
       rows: [['topbar', '页面级顶部导航：放在组件根节点内，设置弹窗（z-index 更高）可覆盖它']]
@@ -957,7 +998,7 @@ const hidden = this.$refs.graph.getHiddenCols();`
 </radial-graph>`
   },
   {
-    title: '8. 动态更新与生命周期',
+    title: '9. 动态更新与生命周期',
     bullets: [
       'graph-data 变化：组件内部重建引擎；需要保留当前缩放 / 平移时加 keep-view-on-data-change。',
       '运行参数：优先用设置弹窗；页面也可改 graphData 后重新挂载（换 key）来应用新的 ctrlOptions。',
@@ -969,7 +1010,7 @@ this.graphData = await api.loadGraph();
 // 组件上：:keep-view-on-data-change="true"`
   },
   {
-    title: '9. 自定义详情 / 新增 / 导入 / 导出',
+    title: '10. 自定义详情 / 新增 / 导入 / 导出',
     bullets: [
       '详情：native-drawer=false 时监听 @node-info；若想用内置卡片，native-drawer=true 并传 detail-fetcher(type, id)。',
       '新增 / 编辑 / 删除：监听 @node-add / @node-edit / @node-delete，组件不弹业务表单。',
@@ -985,7 +1026,7 @@ async submit() {
 }`
   },
   {
-    title: '10. 主题与配色',
+    title: '11. 主题与配色',
     bullets: [
       '皮肤：node-skin / head-skin / core-skin / track-skin / train-skin / pill-skin（light | dark | glass）。',
       '调色板：palette（light / dark）；逐列颜色 column-colors；连线 wire-colors。',
@@ -999,7 +1040,7 @@ async submit() {
 />`
   },
   {
-    title: '11. 大数据性能',
+    title: '12. 大数据性能',
     bullets: [
       '10 万 / 100 万节点建议：nodeLodPx 保持默认 36（低倍率画简化色块，放大恢复）。',
       '固定高度只渲染可视窗口，适合直播大屏；全量展开适合关系梳理（可拖动画布查看全部）。',
@@ -1007,7 +1048,60 @@ async submit() {
     ]
   },
   {
-    title: '12. 注意事项',
+    title: '13. 页头 / 页尾总览条',
+    paras: [
+      '页头 / 页尾是引擎画在画布内容里的圆角总览条（与列头同坐标，不是 DOM 浮层），数据通过两个 props 传入，显隐与位置走 ctrlOptions。'
+    ],
+    table: {
+      head: ['入口', '传法', '说明'],
+      rows: [
+        ['page-header-items', 'Array，如 [{ label, value, unit, icon }]', '页头条目；也支持字符串（如 "学院 12"）；空数组 = 不渲染'],
+        ['page-footer-items', 'Array，格式同页头', '页尾条目'],
+        ['pageHeaderVisible / pageFooterVisible', 'ctrlOptions，默认 false', '显隐（设置弹窗也可切）'],
+        ['pageBarVerticalMode', 'follow | edge', '跟随图谱内容 / 固定画布上下边缘'],
+        ['pageBarWidthMode', 'full | cols | custom', '铺满 / 跟随可见列宽+列间距 / 自定义 px（pageBarWidth）'],
+        ['pageBarAlign / pageBarOffset', 'left | center | right / px', '按列带左缘 / 中心 / 右缘对齐，偏移微调'],
+        ['pageBarHeightMode / pageBarHeight', 'auto | custom / px', '条高'],
+        ['pageHeaderOffset / pageFooterOffset', '逻辑 px，0–400', '页头下移 / 页尾上移（避让底部工具条等）']
+      ]
+    },
+    code: `<template>
+  <radial-graph
+    :page-header-items="pageHeaderItems"
+    :page-footer-items="pageFooterItems"
+    :ctrl-options="{
+      pageHeaderVisible: true,
+      pageFooterVisible: true,
+      pageBarVerticalMode: 'follow',
+      pageBarWidthMode: 'cols'
+    }"
+  />
+</template>
+
+<script>
+export default {
+  data() {
+    return {
+      // 字符串写法
+      pageHeaderItems: ['学院 12', '产业 6', '企业 24'],
+      // 对象写法：icon + label + value + unit
+      pageFooterItems: [
+        { label: '结果', value: 8, unit: '个' },
+        { icon: '◎', label: '资源', value: 12, unit: '个' }
+      ]
+    };
+  }
+};
+<\/script>`,
+    bullets: [
+      '运行时直接改绑定数组即可，组件会同步给引擎重绘。',
+      'cols 宽度模式下，条目数与可见列数一致时每条对齐对应列头中心；数量不同时在列带内均分。',
+      '条带隐藏时零占位；显示后画布在对应一侧让出条高，列头 / 内容不会被挡住。',
+      '页头 / 页尾也支持「跟随图谱」随缩放平移移动，或固定在画布边缘。'
+    ]
+  },
+  {
+    title: '14. 注意事项',
     bullets: [
       '写操作入口由 edit-enabled 与登录态共同决定；游客只读时新增 / 编辑 / 删除 / 导入 / 导出入口隐藏。',
       '组件与页面靠 DOM id 协作（#board / #search / #btn* …），不要改这些 id。',
