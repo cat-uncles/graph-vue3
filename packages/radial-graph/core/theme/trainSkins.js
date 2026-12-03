@@ -1,0 +1,28 @@
+/**
+ * 动车皮肤：车型配色（车身 / 车顶 / 窗椅 / 腰线 / 底罩 / 转向架 / 受电弓）。
+ * 供 engine/textures.js 的 buildTextures（预烘焙动车纹理）使用；
+ * 三列默认循环取第 1/2/3 套，圆心动车固定用第 4 套（white）。
+ *
+ * 每项里数组形如 [浅色主题色, 深色主题色]，绘制时按当前主题（isLight）取其一；
+ * 纯数字则两套主题共用。改配色只改这个文件。
+ */
+export const TRAIN_SKINS = {
+  light: [
+    /* 银红 · 红神龙（第 1 列） */
+    { key: 'trainFull', SILVER: [0xf8fbfe, 0xdfe6ee], ROOF: [0xe4eef9, 0x33445f], DARK: [0x35537d, 0x0d1520], GLASS: [0x7499c8, 0x41566b], GLASS2: [0x31578a, 0x101a26], BAND: 0xd8263f, BELLY: 0x2b3440, BOGIE: [0x627699, 0x252d36], STEEL: [0xc2d2e5, 0x9aa8b5] },
+    /* 白金黑 · 金凤凰（第 2 列） */
+    { key: 'trainGold', SILVER: [0xfafbfd, 0xe8edf3], ROOF: [0xeceff5, 0x3a4250], DARK: [0x181c25, 0x090c12], GLASS: [0x50596a, 0x2b3340], GLASS2: [0x10151f, 0x070a10], BAND: 0xe8a012, BELLY: 0x2f604d, BOGIE: [0x4a7a66, 0x244a3b], STEEL: [0xc8d4df, 0x9aa8b5] },
+    /* 海空蓝黄 · 蓝暖男（第 3 列） */
+    { key: 'trainBlue', SILVER: [0x8fc9e8, 0x5b8fb0], ROOF: [0x6fb0d8, 0x2b5876], DARK: [0x181c25, 0x090c12], GLASS: [0x506074, 0x2b3340], GLASS2: [0x10151f, 0x070a10], BAND: 0xf0a81e, BELLY: 0x2f604d, BOGIE: [0x4a7a66, 0x244a3b], STEEL: [0xc2d2e5, 0x9aa8b5] },
+    /* 白蓝 · 和谐白（圆心） */
+    { key: 'trainWhite', SILVER: [0xfdfefe, 0xeef2f7], ROOF: [0xeef3f9, 0x3a4250], DARK: [0x162a63, 0x0c1430], GLASS: [0x3d5aa0, 0x28366a], GLASS2: [0x101d4c, 0x080d22], BAND: 0x2a5fc8, BELLY: 0xc4cede, BOGIE: [0x627699, 0x252d36], STEEL: [0xc2d2e5, 0x9aa8b5] }
+  ],
+
+  /* 深色皮肤：青 / 紫 / 琥珀 + 深灰车身（演示换肤） */
+  dark: [
+    { key: 'trainFull', SILVER: [0xdff3f7, 0x2b4a52], ROOF: [0xe4f6fa, 0x1e3940], DARK: [0x12333a, 0x061318], GLASS: [0x3e8ea0, 0x1f4a55], GLASS2: [0x0e323c, 0x041014], BAND: 0x18b7c9, BELLY: 0x1d3a42, BOGIE: [0x4b7d88, 0x1c343b], STEEL: [0xc2e4ec, 0x7f9ba4] },
+    { key: 'trainGold', SILVER: [0xf1e9ff, 0x433560], ROOF: [0xefe8ff, 0x33284f], DARK: [0x221539, 0x0d0818], GLASS: [0x7d63b8, 0x3c2f63], GLASS2: [0x241345, 0x0c0619], BAND: 0xb388ff, BELLY: 0x2f2748, BOGIE: [0x6f5d99, 0x2f2547], STEEL: [0xd9cdf2, 0x8b7fa8] },
+    { key: 'trainBlue', SILVER: [0xffdca8, 0x5a4526], ROOF: [0xffe6bf, 0x452f16], DARK: [0x3a2a12, 0x140d05], GLASS: [0xc08a3e, 0x5a3f1c], GLASS2: [0x4a2f0e, 0x160d04], BAND: 0xffc25e, BELLY: 0x4a3a20, BOGIE: [0x8a6a3c, 0x4a3520], STEEL: [0xf2dcb8, 0xa88f6f] },
+    { key: 'trainWhite', SILVER: [0xeaf4ff, 0x2c4058], ROOF: [0xf0f7ff, 0x22334a], DARK: [0x12325e, 0x061426], GLASS: [0x3d6ea8, 0x1d3454], GLASS2: [0x0e2a4c, 0x04101f], BAND: 0x4b81ff, BELLY: 0x2c3f58, BOGIE: [0x5b7693, 0x24344a], STEEL: [0xcfe0f2, 0x8ea3bb] }
+  ]
+};

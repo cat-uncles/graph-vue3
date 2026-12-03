@@ -1,0 +1,120 @@
+<template>
+  <radial-graph
+    ref="graph"
+    :graph-data="graphData"
+    :ctrl-options="ctrl"
+    :core-title="variant === 'core' ? '示例中心' : ''"
+    :native-drawer="true"
+    :edit-enabled="true"
+    :enable-drag="true"
+    :enable-wheel="true"
+    :enable-zoom="true"
+    :show-search="true"
+    :show-fullscreen="true"
+    :show-settings="true"
+    :show-legend="true"
+    :show-bird-view="true"
+    :show-zoom-control="true"
+    :show-export="true"
+    :show-import="true"
+    :show-column-count="true"
+    :show-column-add="true"
+    :show-column-import="true"
+    :show-column-export="true"
+    :show-column-filter="true"
+    :show-node-drag="true"
+    :show-node-checkbox="true"
+    :show-node-radio="true"
+    :show-node-add="true"
+    :add-ask-position="true"
+    :show-node-info="true"
+    :show-node-edit="true"
+    :show-node-delete="true"
+    :show-node-jump="true"
+    :show-wires="true"
+    :show-wire-create="true"
+    :show-wire-delete="true"
+    :export-variant="'classic'"
+    :page-header-items="pageHeaderItems"
+    :page-footer-items="pageFooterItems"
+    export-name="演示图谱"
+  />
+</template>
+
+<script>
+import RadialGraph from '@graph/radial-graph';
+import { makeSampleCols } from '@graph/radial-graph/core';
+
+export default {
+  name: 'GraphDemo',
+  components: { RadialGraph },
+  props: {
+    /* 图谱模式：fixed = 固定高度（列内容放不下时列内滚动）；list = 全量展开（不滚动，拖动查看全部） */
+    layoutMode: { type: String, default: 'fixed' },
+    /* 展示形态：plain = 只显示列（默认）；core = 圆心区域（圆心 + 轨道 + 圆弧度） */
+    variant: { type: String, default: 'plain' }
+  },
+  data() {
+    const core = this.variant === 'core';
+    return {
+      graphData: makeSampleCols(),
+      /* 同一套数据 / 配置，只由路由切换图谱模式；引擎只在挂载时读取 layoutMode，故路由切换需重新挂载（见 App.vue 的 key） */
+      ctrl: {
+        layoutMode: this.layoutMode,
+        viewMode: 'fit',
+        nodeActionPos: 'bottom',
+        colSpacing: 1,
+        wheelZoom: true,
+        /* 圆心形态：显示圆心 + 轨道，并开启圆弧度，能看出圆心区域与三列的环绕关系 */
+        colArcBend: core ? 1 : 0,
+        coreDisplay: core ? 'both' : 'none',
+        coreTrackMode: core ? 'double' : 'none',
+        colTrackMode: core ? 'double' : 'none',
+        colHeadWidthMode: 'node',
+        bgMode: 'none',
+        portDisplay: 'always',
+        /* 内容滚动速度用默认值（1.0x）：固定高度模式下自动循环播放 */
+        wireColor: 'dynamic',
+        wireDragColor: 'dynamic',
+        wireFlow: false,
+        highlightFocus: true,
+        pageHeaderVisible: true,
+        pageFooterVisible: true,
+        /* 页头 / 页尾纵向位置：edge 固定画布上下边缘 | follow 跟随图谱内容（演示跟随模式） */
+        pageBarVerticalMode: 'follow'
+      }
+    };
+  },
+  computed: {
+    pageHeaderItems() {
+      return this.graphData.cols.slice(0, 3).map((c) => ({ label: c.name, value: c.items.length, unit: '个' }));
+    },
+    pageFooterItems() {
+      return this.graphData.cols.slice(-2).map((c) => ({ label: c.name, value: c.items.length, unit: '个' }));
+    }
+  },
+  methods: {
+    onNodeClick(meta) {
+      // eslint-disable-next-line no-console
+      console.log('[demo] node-click', meta && meta.item && meta.item.fullName);
+    },
+    onNodeInfo(meta) {
+      // nativeDrawer=true 时组件内部处理，这里仅作演示
+      // eslint-disable-next-line no-console
+      console.log('[demo] node-info', meta && meta.key);
+    },
+    onWireCreate(payload) {
+      // eslint-disable-next-line no-console
+      console.log('[demo] wire-create', payload);
+    },
+    onWireDelete(payload) {
+      // eslint-disable-next-line no-console
+      console.log('[demo] wire-delete', payload);
+    },
+    onColumnAction(payload) {
+      // eslint-disable-next-line no-console
+      console.log('[demo] column-action', payload);
+    }
+  }
+};
+</script>

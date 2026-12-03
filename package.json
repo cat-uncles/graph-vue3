@@ -1,0 +1,14 @@
+{
+  "name": "graph-vue3",
+  "version": "0.1.0",
+  "private": true,
+  "description": "radialGraph 独立仓库（Vue 3）：pnpm workspace，packages/ 下放多种图谱",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "dev": "pnpm --filter playground dev",
+    "build": "pnpm -r build",
+    "build:lib": "pnpm --filter @graph/radial-graph build",
+    "build:demo": "pnpm --filter playground build",
+    "preview": "pnpm --filter playground preview"
+  }
+}

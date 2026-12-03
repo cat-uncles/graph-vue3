@@ -1,0 +1,61 @@
+/* 页面基础：根变量、自定义背景图、全局重置（作用域限定在 .radial-graph）
+   来源：knowledge-map-canvas.html 内联样式，迁移时统一加 .radial-graph 作用域前缀。 */
+
+.radial-graph{
+  --bg0:#b8cfee; --bg1:#cfdff7; --bg2:#e2edfc;
+  --panel:rgba(255,255,255,.20); --panel2:rgba(248,252,255,.86);
+  --card:rgba(255,255,255,.52);
+  --line:rgba(75,129,255,.16); --line2:rgba(75,129,255,.42);
+  --blue:#4b81ff; --blue2:#7aa3ff; --blue-d:#2f6fe4; --cyan:#2fb6d9; --teal:#2fb6b0;
+  --green:#3cc86c; --orange:#ffa940; --yellow:#f2c14e; --red:#f0536a;
+  --txt:#384161; --txt2:#5d6f92; --txt3:#8496b8;
+  --shadow:0 14px 36px rgba(64,101,165,.14),0 2px 8px rgba(64,101,165,.06);
+  --grid:rgba(75,129,255,.16);
+  --fs:clamp(11px,.73vw,14px);
+  --num:"Roboto Condensed","DIN Alternate","Arial Narrow","Microsoft YaHei",sans-serif;
+  --glass:linear-gradient(180deg,rgba(255,255,255,.24),rgba(255,255,255,.05));
+  --glass-hi:rgba(255,255,255,.55);
+}
+.radial-graph,.radial-graph *{box-sizing:border-box;margin:0;padding:0}
+.radial-graph{height:100%;overflow:hidden}
+.radial-graph{
+  display:flex;flex-direction:column;
+  font-family:"Source Han Sans CN","Noto Sans SC","Microsoft YaHei","PingFang SC","Hiragino Sans GB",Arial,sans-serif;
+  color:var(--txt);font-size:var(--fs);letter-spacing:.2px;user-select:none;
+  /* 纯色渐变背景（不再内置业务背景图；宿主可用 CSS 覆盖 .radial-graph 的 background） */
+  background:linear-gradient(180deg,#f6f9ff 0%,#e9f2fd 55%,#dcebfb 100%);
+  transition:background .4s ease,color .3s ease;
+}
+.radial-graph button,.radial-graph input{font-family:inherit;font-size:inherit;color:inherit;outline:none}
+.radial-graph button{cursor:pointer;border:0;background:none}
+.radial-graph ::-webkit-scrollbar{width:0;height:0}
+.radial-graph .svg-defs{position:absolute;width:0;height:0;overflow:hidden}
+
+/* ===== SPA 宿主补充（非原样式）=====
+   原页面以 html/body 铺满视口；迁入 SPA 后由根节点接管，同样固定铺满整个视口，
+   并建立独立层叠上下文，避免与项目其它页面的样式/层级互相影响。 */
+.radial-graph:not(.is-embedded){
+  position:fixed;
+  inset:0;
+  z-index:1000;
+}
+
+/* ===== 嵌入模式（页面内使用）=====
+   相对定位、撑满父容器；父容器需有明确高度（图谱依赖 #board 的 clientHeight）。
+   背景图铺在根节点上，随组件区域而不是整个视口。 */
+.radial-graph.is-embedded{
+  position:relative;
+  inset:auto;
+  z-index:0;
+  width:100%;
+  height:100%;
+}
+
+/* 图谱全屏（只全屏图谱根节点）：铺满视口，去掉详情页的圆角/边框 */
+.radial-graph:fullscreen,
+.radial-graph:-webkit-full-screen {
+  width: 100vw;
+  height: 100vh;
+  border-radius: 0;
+  border: 0;
+}

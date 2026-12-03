@@ -1,0 +1,7 @@
+packages:
+  - 'packages/*'
+  - 'apps/*'
+
+# pnpm 10 默认禁止依赖安装脚本；esbuild（Vite 依赖）需要放行
+onlyBuiltDependencies:
+  - esbuild

@@ -1,0 +1,73 @@
+/* 页头 / 页尾横向圆角总览条（PageBar.vue）
+   挂在画布盒子（#board）里：与 canvas 同属一个层叠上下文，
+   z-index:1 在 canvas（z-index:0）之上、#board 的层级之内 —— 层级和图谱一致，
+   不会高于 #board 自身，也不会浮动到外层父盒之上。
+   纵向位置由 index.vue 写内联 top，并夹在画布矩形内。定位用画布内坐标（列带 top/bottom）。
+   纵向两种模式（pageBarVerticalMode，由 index.vue 写内联 top）：
+     edge   贴画布上 / 下边缘（本文件下面的负偏移规则，落在画布外的预留条里）；
+     follow 跟随图谱内容（页头贴列头上方、页尾贴内容下沿），随平移 / 缩放上下移动。
+   宽度「跟随列宽」时随缩放 / 平移 / 隐藏列左右跟随。
+   内容由 pageHeaderItems / pageFooterItems 传入。 */
+.radial-graph .rg-page-bar{
+  position:absolute;z-index:1;
+  left:clamp(16px,1.3vw,26px);right:clamp(16px,1.3vw,26px);
+  display:flex;align-items:center;justify-content:space-evenly;
+  height:var(--rg-page-bar-h,clamp(34px,4.2vh,46px));
+  padding:0 clamp(14px,1.2vw,22px);
+  border-radius:999px;
+  border:1px solid rgba(255,255,255,.62);
+  background:rgba(255,255,255,.46);
+  box-shadow:0 8px 24px rgba(64,101,165,.12);
+  backdrop-filter:blur(10px);
+  color:var(--txt2);
+  font-size:clamp(10px,.66vw,13px);
+  white-space:nowrap;overflow:hidden;
+  pointer-events:none; /* 纯展示：不拦截画布 / 搜索 / 按钮的交互 */
+}
+/* edge 模式：贴画布上 / 下边缘（负偏移 = 落在 #board 顶部 / 底部的预留条里，
+   仍在画布盒子的层叠上下文内，不会高于外层父盒） */
+.radial-graph .rg-page-bar--header{top:calc(-1 * (var(--rg-page-bar-h,34px) + 6px))}
+.radial-graph .rg-page-bar--footer{bottom:calc(-1 * (var(--rg-page-bar-h,34px) + 6px))}
+.radial-graph .rg-page-bar-inner{
+  display:flex;align-items:center;justify-content:space-evenly;
+  gap:clamp(12px,2vw,40px);
+  width:100%;min-width:0;
+}
+.radial-graph .rg-page-bar-item{
+  position:relative;display:inline-flex;align-items:baseline;gap:6px;
+  min-width:0;overflow:hidden;text-overflow:ellipsis;
+}
+.radial-graph .rg-page-bar-item + .rg-page-bar-item{padding-left:clamp(12px,2vw,40px)}
+.radial-graph .rg-page-bar-item + .rg-page-bar-item::before{
+  content:"";position:absolute;left:0;top:50%;width:1px;height:1.1em;
+  transform:translateY(-50%);background:rgba(75,129,255,.18);
+}
+.radial-graph .rg-page-bar-label{color:var(--txt2);font-weight:600;letter-spacing:.4px}
+.radial-graph .rg-page-bar-value{
+  color:var(--blue);font-family:var(--num);font-weight:800;
+  font-size:clamp(13px,.95vw,18px);font-variant-numeric:tabular-nums;
+}
+.radial-graph .rg-page-bar-unit{color:var(--txt3);font-size:.86em}
+.radial-graph .rg-page-bar-icon{color:var(--blue);font-size:1.05em}
+/* 条目与列头逐一对齐：内层改为定位容器，条目绝对定位在列头中心 */
+.radial-graph .rg-page-bar-inner.is-anchored{
+  position:relative;display:block;
+  width:100%;height:100%;
+}
+.radial-graph .rg-page-bar-inner.is-anchored .rg-page-bar-item{
+  position:absolute;top:50%;padding-left:0;
+  transform:translate(-50%,-50%);
+}
+.radial-graph .rg-page-bar-inner.is-anchored .rg-page-bar-item + .rg-page-bar-item{padding-left:0}
+.radial-graph .rg-page-bar-inner.is-anchored .rg-page-bar-item + .rg-page-bar-item::before{display:none}
+.radial-graph .rg-page-bar-sep{
+  position:absolute;top:50%;width:1px;height:1.1em;
+  transform:translate(-50%,-50%);
+  background:rgba(75,129,255,.18);
+  pointer-events:none;
+}
+.radial-graph.dark .rg-page-bar{
+  border-color:rgba(255,255,255,.14);
+  background:rgba(18,30,52,.5);
+  box-shadow:0 8px 24px rgba(0,0,0,.28);
+}

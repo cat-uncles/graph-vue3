@@ -1,0 +1,161 @@
+/* 三栏布局、卡片、排行条、雷达容器（左右面板在最终样式里被隐藏，结构保留）
+   来源：knowledge-map-canvas.html 内联样式，迁移时统一加 .radial-graph 作用域前缀。 */
+
+/* ---------- 顶部 ---------- */
+.radial-graph header.hud{position:relative;flex:none;height:clamp(64px,7.4vh,80px);z-index:12;
+  display:grid;grid-template-columns:1fr auto 1fr;align-items:center;
+  padding:0 clamp(16px,1.3vw,26px);background:transparent}
+.radial-graph .hud-left{display:flex;align-items:center;gap:clamp(8px,.8vw,13px);min-width:0}
+.radial-graph .brand .logo{width:clamp(34px,2.55vw,46px);height:clamp(34px,2.55vw,46px);border-radius:12px;flex:none;
+  display:grid;place-items:center;color:#fff;font-weight:800;font-size:clamp(15px,1.05vw,20px);
+  background:linear-gradient(145deg,#8aafff,#3a6fe6);
+  box-shadow:0 8px 18px rgba(47,111,228,.32),inset 0 1px 0 rgba(255,255,255,.5)}
+.radial-graph .brand b{display:block;font-size:clamp(15px,1.06vw,21px);font-weight:800;letter-spacing:1px;
+  color:var(--txt);white-space:nowrap;line-height:1.25}
+.radial-graph .brand small{display:block;margin-top:2px;font-size:clamp(8px,.53vw,10px);letter-spacing:1.7px;
+  color:var(--txt3);white-space:nowrap}
+.radial-graph .hud-center{position:relative;height:100%;min-width:clamp(460px,48vw,960px);
+  display:grid;place-items:center;padding:0 clamp(18px,2vw,34px)}
+.radial-graph .hud-center::before{content:"";position:absolute;left:50%;top:clamp(-12px,-.7vw,-6px);transform:translateX(-50%);
+  width:clamp(520px,54vw,1040px);height:calc(100% + 6px);
+  background:url("data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9Ijk2MCIgaGVpZ2h0PSI3OS42NTg5IiB2aWV3Qm94PSIwIDAgOTYwIDc5LjY1ODkiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxwYXRoIGlkPSJFeGNsdWRlIiBkPSJNOTYwIDBIMEw5Ny43MDIgOC42ODQ2MkMxMjEuOTQyIDEwLjgzOTMgMTQ0Ljg3NyAyMC42MTk2IDE2My4yMTIgMzYuNjIxNEMxODAuNjY0IDUxLjg1MjMgMjAyLjI5NCA2MS40Nzk3IDIyNS4zMzMgNjMuODc5OEMyNzUuMTM2IDY5LjA2OCAzNjkuMDUzIDc3LjgyNzUgNDUwLjkwOSA3OS42NTgzQzQ1MS44NDkgNzkuNjc5MyA0NTIuNjkxIDc5LjA5ODQgNDUzLjAxMyA3OC4yMTUxQzQ1NC44MDYgNzMuMjgzMSA0NTkuNDkzIDcwIDQ2NC43NDEgNzBINDk1LjI1OUM1MDAuNTA3IDcwIDUwNS4xOTQgNzMuMjgzMSA1MDYuOTg3IDc4LjIxNTFDNTA3LjMwOSA3OS4wOTg0IDUwOC4xNTEgNzkuNjc5MyA1MDkuMDkxIDc5LjY1ODNDNTkwLjk0NyA3Ny44Mjc1IDY4NC44NjQgNjkuMDY4IDczNC42NjcgNjMuODc5OEM3NTcuNzA2IDYxLjQ3OTcgNzc5LjMzNiA1MS44NTIzIDc5Ni43ODggMzYuNjIxNEM4MTUuMTIzIDIwLjYxOTYgODM4LjA1OCAxMC44MzkzIDg2Mi4yOTggOC42ODQ2Mkw5NjAgMFoiIGZpbGw9InVybCgjcGFpbnQwX2xpbmVhcl8wXzYyNikiLz4KPGRlZnM+CjxsaW5lYXJHcmFkaWVudCBpZD0icGFpbnQwX2xpbmVhcl8wXzYyNiIgeDE9IjQ4MCIgeTE9IjAiIHgyPSI0ODAiIHkyPSI3OS42OTI1IiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+CjxzdG9wIHN0b3AtY29sb3I9IiM0QjgxRkYiIHN0b3Atb3BhY2l0eT0iMCIvPgo8c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiNCM0M4RkYiIHN0b3Atb3BhY2l0eT0iMC44Ii8+CjwvbGluZWFyR3JhZGllbnQ+CjwvZGVmcz4KPC9zdmc+Cg==") center top/100% 100% no-repeat,url("data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9Ijk2MCIgaGVpZ2h0PSI3OS42NTg5IiB2aWV3Qm94PSIwIDAgOTYwIDc5LjY1ODkiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxwYXRoIGlkPSJFeGNsdWRlIiBkPSJNOTYwIDBIMEw5Ny43MDIgOC42ODQ2MkMxMjEuOTQyIDEwLjgzOTMgMTQ0Ljg3NyAyMC42MTk2IDE2My4yMTIgMzYuNjIxNEMxODAuNjY0IDUxLjg1MjMgMjAyLjI5NCA2MS40Nzk3IDIyNS4zMzMgNjMuODc5OEMyNzUuMTM2IDY5LjA2OCAzNjkuMDUzIDc3LjgyNzUgNDUwLjkwOSA3OS42NTgzQzQ1MS44NDkgNzkuNjc5MyA0NTIuNjkxIDc5LjA5ODQgNDUzLjAxMyA3OC4yMTUxQzQ1NC44MDYgNzMuMjgzMSA0NTkuNDkzIDcwIDQ2NC43NDEgNzBINDk1LjI1OUM1MDAuNTA3IDcwIDUwNS4xOTQgNzMuMjgzMSA1MDYuOTg3IDc4LjIxNTFDNTA3LjMwOSA3OS4wOTg0IDUwOC4xNTEgNzkuNjc5MyA1MDkuMDkxIDc5LjY1ODNDNTkwLjk0NyA3Ny44Mjc1IDY4NC44NjQgNjkuMDY4IDczNC42NjcgNjMuODc5OEM3NTcuNzA2IDYxLjQ3OTcgNzc5LjMzNiA1MS44NTIzIDc5Ni43ODggMzYuNjIxNEM4MTUuMTIzIDIwLjYxOTYgODM4LjA1OCAxMC44MzkzIDg2Mi4yOTggOC42ODQ2Mkw5NjAgMFoiIGZpbGw9InVybCgjcGFpbnQwX2xpbmVhcl8wXzYyNikiLz4KPGRlZnM+CjxsaW5lYXJHcmFkaWVudCBpZD0icGFpbnQwX2xpbmVhcl8wXzYyNiIgeDE9IjQ4MCIgeTE9IjAiIHgyPSI0ODAiIHkyPSI3OS42OTI1IiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+CjxzdG9wIHN0b3AtY29sb3I9IiM0QjgxRkYiIHN0b3Atb3BhY2l0eT0iMCIvPgo8c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiNCM0M4RkYiIHN0b3Atb3BhY2l0eT0iMC44Ii8+CjwvbGluZWFyR3JhZGllbnQ+CjwvZGVmcz4KPC9zdmc+Cg==") center top/100% 100% no-repeat;
+  pointer-events:none}
+.radial-graph .hud-title{position:relative;z-index:1;text-align:center;white-space:nowrap;
+  font-size:clamp(23px,2.28vw,44px);font-weight:900;letter-spacing:clamp(2px,.21vw,4px);
+  color:#fff;line-height:1.15;
+  text-shadow:0 2px 7px rgba(78,105,148,.48),0 0 9px rgba(255,255,255,.35)}
+.radial-graph .hud-title::after{content:"";position:absolute;left:50%;bottom:clamp(-12px,-.6vw,-6px);transform:translateX(-50%);
+  width:clamp(30px,2.2vw,42px);height:6px;border-radius:50%;
+  background:radial-gradient(ellipse at 50% 0,rgba(255,255,255,.95),rgba(255,255,255,0) 72%);filter:blur(.4px)}
+.radial-graph .hud-right{display:flex;align-items:center;justify-content:flex-end;gap:clamp(10px,1vw,18px)}
+.radial-graph .clock{text-align:right;line-height:1.15;min-width:0}
+.radial-graph .clock b{display:block;font-family:var(--num);font-size:clamp(20px,1.42vw,27px);font-weight:700;
+  letter-spacing:1.4px;color:var(--txt);font-variant-numeric:tabular-nums;white-space:nowrap}
+.radial-graph .clock span{display:block;font-size:clamp(10px,.8vw,15px);color:var(--txt2);letter-spacing:.6px;white-space:nowrap}
+
+/* ---------- 三栏布局 ---------- */
+.radial-graph .layout{position:relative;z-index:1;flex:1;min-height:0;display:grid;grid-template-rows:minmax(0,1fr);
+  grid-template-columns:clamp(300px,23.4375vw,450px) minmax(0,1fr) clamp(300px,23.4375vw,450px);
+  gap:0}
+.radial-graph .panel{position:relative;z-index:2;min-height:0;height:100%;display:flex;flex-direction:column;gap:clamp(16px,2.2vh,24px)}
+.radial-graph .panel.right .card{flex:1 1 0}
+
+/* ---------- 卡片 ---------- */
+.radial-graph .card{position:relative;flex:1 1 0;min-height:0;display:flex;flex-direction:column;
+  border-radius:16px;padding:0 0 clamp(8px,.8vh,14px);
+  background:var(--glass);
+  border:1px solid rgba(255,255,255,.58);
+  box-shadow:0 14px 32px rgba(64,101,165,.10),inset 0 1px 0 rgba(255,255,255,.55);
+  backdrop-filter:blur(7px)}
+.radial-graph .card-hd{position:relative;flex:none;height:clamp(36px,2.35vw,46px);margin:-8px 0 0 0;
+  display:flex;align-items:center;padding-left:clamp(48px,4.05vw,66px);
+  background:url("data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjQ1MSIgaGVpZ2h0PSI0MiIgdmlld0JveD0iMCAwIDQ1MSA0MiIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPGcgaWQ9Ikdyb3VwIDIwMzciPgo8ZyBpZD0iUmVjdGFuZ2xlIDEyNDAiPgo8cGF0aCBkPSJNMCAzMEMwIDEzLjQzMTUgMTMuNDMxNSAwIDMwIDBINDM2LjU4N0M0NDIuNDkxIDAgNDQ1LjgzOCA2Ljc2NDQgNDQyLjI1NiAxMS40NTgxQzQzMy4zMzkgMjMuMTQzMyA0MTkuNDgxIDMwIDQwNC43ODMgMzBIMFoiIGZpbGw9IiM0QjgxRkYiIGZpbGwtb3BhY2l0eT0iMC4xNiIvPgo8bWFzayBpZD0ic3Ryb2tlMF8wXzE3IiBmaWxsPSJ3aGl0ZSI+CjxwYXRoIGQ9Ik0wIDMwQzAgMTMuNDMxNSAxMy40MzE1IDAgMzAgMEg0MzYuNTg3QzQ0Mi40OTEgMCA0NDUuODM4IDYuNzY0NCA0NDIuMjU2IDExLjQ1ODFDNDMzLjMzOSAyMy4xNDMzIDQxOS40ODEgMzAgNDA0Ljc4MyAzMEgwWiIvPgo8L21hc2s+CjxwYXRoIGQ9Ik0wIDMwSDQwNC43ODNDNDE5LjQ4MSAzMCA0MzMuMzM5IDIzLjE0MzMgNDQyLjI1NiAxMS40NTgxQzQ0NS44MzggNi43NjQ0IDQ0Mi40OTEgMCA0MzYuNTg3IDBIMzBDMTMuNDMxNSAwIDAgMTMuNDMxNSAwIDMwWiIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2U9InVybCgjcGFpbnQwX2xpbmVhcl8wXzE3KSIgbWFzaz0idXJsKCNzdHJva2UwXzBfMTcpIi8+CjwvZz4KPGcgaWQ9IkVsbGlwc2UgMTg1OSIgZmlsdGVyPSJ1cmwoI2ZpbHRlcjBfZl8wXzE3KSI+CjxwYXRoIGQ9Ik0yODEgMzBDMjcwLjUgMzAgMjU4LjIxOSAzMCAyMjkuNSAzMEMyMDAuNzgxIDMwIDE4NCAzMCAxNzcgMzBDMTc3IDI2LjY4NjMgMjAwLjI4MSAyNCAyMjkgMjRDMjU3LjcxOSAyNCAyODEgMjYuNjg2MyAyODEgMzBaIiBmaWxsPSJ1cmwoI3BhaW50MV9saW5lYXJfMF8xNykiIGZpbGwtb3BhY2l0eT0iMC44Ii8+CjwvZz4KPC9nPgo8ZGVmcz4KPGZpbHRlciBpZD0iZmlsdGVyMF9mXzBfMTciIHg9IjE2NSIgeT0iMTIiIHdpZHRoPSIxMjgiIGhlaWdodD0iMzAiIGZpbHRlclVuaXRzPSJ1c2VyU3BhY2VPblVzZSIgY29sb3ItaW50ZXJwb2xhdGlvbi1maWx0ZXJzPSJzUkdCIj4KPGZlRmxvb2QgZmxvb2Qtb3BhY2l0eT0iMCIgcmVzdWx0PSJCYWNrZ3JvdW5kSW1hZ2VGaXgiLz4KPGZlQmxlbmQgbW9kZT0ibm9ybWFsIiBpbj0iU291cmNlR3JhcGhpYyIgaW4yPSJCYWNrZ3JvdW5kSW1hZ2VGaXgiIHJlc3VsdD0ic2hhcGUiLz4KPGZlR2F1c3NpYW5CbHVyIHN0ZERldmlhdGlvbj0iNiIgcmVzdWx0PSJlZmZlY3QxX2ZvcmVncm91bmRCbHVyXzBfMTciLz4KPC9maWx0ZXI+CjxsaW5lYXJHcmFkaWVudCBpZD0icGFpbnQwX2xpbmVhcl8wXzE3IiB4MT0iLTIuNDE1MTVlLTA2IiB5MT0iMTUiIHgyPSI0NTEiIHkyPSIxNSIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiPgo8c3RvcCBzdG9wLWNvbG9yPSIjNEI4MUZGIiBzdG9wLW9wYWNpdHk9IjAiLz4KPHN0b3Agb2Zmc2V0PSIwLjUwOTQzNCIgc3RvcC1jb2xvcj0iIzRCODFGRiIgc3RvcC1vcGFjaXR5PSIwLjcyIi8+CjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzRCODFGRiIgc3RvcC1vcGFjaXR5PSIwIi8+CjwvbGluZWFyR3JhZGllbnQ+CjxsaW5lYXJHcmFkaWVudCBpZD0icGFpbnQxX2xpbmVhcl8wXzE3IiB4MT0iMjI5IiB5MT0iMjQiIHgyPSIyMjkiIHkyPSIzMC40NjE1IiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+CjxzdG9wIHN0b3AtY29sb3I9IiM0QjgxRkYiLz4KPHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjNEI4MUZGIiBzdG9wLW9wYWNpdHk9IjAiLz4KPC9saW5lYXJHcmFkaWVudD4KPC9kZWZzPgo8L3N2Zz4K") left top/100% 100% no-repeat,url("data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjQ1MSIgaGVpZ2h0PSI0MiIgdmlld0JveD0iMCAwIDQ1MSA0MiIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPGcgaWQ9Ikdyb3VwIDIwMzciPgo8ZyBpZD0iUmVjdGFuZ2xlIDEyNDAiPgo8cGF0aCBkPSJNMCAzMEMwIDEzLjQzMTUgMTMuNDMxNSAwIDMwIDBINDM2LjU4N0M0NDIuNDkxIDAgNDQ1LjgzOCA2Ljc2NDQgNDQyLjI1NiAxMS40NTgxQzQzMy4zMzkgMjMuMTQzMyA0MTkuNDgxIDMwIDQwNC43ODMgMzBIMFoiIGZpbGw9IiM0QjgxRkYiIGZpbGwtb3BhY2l0eT0iMC4xNiIvPgo8bWFzayBpZD0ic3Ryb2tlMF8wXzE3IiBmaWxsPSJ3aGl0ZSI+CjxwYXRoIGQ9Ik0wIDMwQzAgMTMuNDMxNSAxMy40MzE1IDAgMzAgMEg0MzYuNTg3QzQ0Mi40OTEgMCA0NDUuODM4IDYuNzY0NCA0NDIuMjU2IDExLjQ1ODFDNDMzLjMzOSAyMy4xNDMzIDQxOS40ODEgMzAgNDA0Ljc4MyAzMEgwWiIvPgo8L21hc2s+CjxwYXRoIGQ9Ik0wIDMwSDQwNC43ODNDNDE5LjQ4MSAzMCA0MzMuMzM5IDIzLjE0MzMgNDQyLjI1NiAxMS40NTgxQzQ0NS44MzggNi43NjQ0IDQ0Mi40OTEgMCA0MzYuNTg3IDBIMzBDMTMuNDMxNSAwIDAgMTMuNDMxNSAwIDMwWiIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2U9InVybCgjcGFpbnQwX2xpbmVhcl8wXzE3KSIgbWFzaz0idXJsKCNzdHJva2UwXzBfMTcpIi8+CjwvZz4KPGcgaWQ9IkVsbGlwc2UgMTg1OSIgZmlsdGVyPSJ1cmwoI2ZpbHRlcjBfZl8wXzE3KSI+CjxwYXRoIGQ9Ik0yODEgMzBDMjcwLjUgMzAgMjU4LjIxOSAzMCAyMjkuNSAzMEMyMDAuNzgxIDMwIDE4NCAzMCAxNzcgMzBDMTc3IDI2LjY4NjMgMjAwLjI4MSAyNCAyMjkgMjRDMjU3LjcxOSAyNCAyODEgMjYuNjg2MyAyODEgMzBaIiBmaWxsPSJ1cmwoI3BhaW50MV9saW5lYXJfMF8xNykiIGZpbGwtb3BhY2l0eT0iMC44Ii8+CjwvZz4KPC9nPgo8ZGVmcz4KPGZpbHRlciBpZD0iZmlsdGVyMF9mXzBfMTciIHg9IjE2NSIgeT0iMTIiIHdpZHRoPSIxMjgiIGhlaWdodD0iMzAiIGZpbHRlclVuaXRzPSJ1c2VyU3BhY2VPblVzZSIgY29sb3ItaW50ZXJwb2xhdGlvbi1maWx0ZXJzPSJzUkdCIj4KPGZlRmxvb2QgZmxvb2Qtb3BhY2l0eT0iMCIgcmVzdWx0PSJCYWNrZ3JvdW5kSW1hZ2VGaXgiLz4KPGZlQmxlbmQgbW9kZT0ibm9ybWFsIiBpbj0iU291cmNlR3JhcGhpYyIgaW4yPSJCYWNrZ3JvdW5kSW1hZ2VGaXgiIHJlc3VsdD0ic2hhcGUiLz4KPGZlR2F1c3NpYW5CbHVyIHN0ZERldmlhdGlvbj0iNiIgcmVzdWx0PSJlZmZlY3QxX2ZvcmVncm91bmRCbHVyXzBfMTciLz4KPC9maWx0ZXI+CjxsaW5lYXJHcmFkaWVudCBpZD0icGFpbnQwX2xpbmVhcl8wXzE3IiB4MT0iLTIuNDE1MTVlLTA2IiB5MT0iMTUiIHgyPSI0NTEiIHkyPSIxNSIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiPgo8c3RvcCBzdG9wLWNvbG9yPSIjNEI4MUZGIiBzdG9wLW9wYWNpdHk9IjAiLz4KPHN0b3Agb2Zmc2V0PSIwLjUwOTQzNCIgc3RvcC1jb2xvcj0iIzRCODFGRiIgc3RvcC1vcGFjaXR5PSIwLjcyIi8+CjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzRCODFGRiIgc3RvcC1vcGFjaXR5PSIwIi8+CjwvbGluZWFyR3JhZGllbnQ+CjxsaW5lYXJHcmFkaWVudCBpZD0icGFpbnQxX2xpbmVhcl8wXzE3IiB4MT0iMjI5IiB5MT0iMjQiIHgyPSIyMjkiIHkyPSIzMC40NjE1IiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+CjxzdG9wIHN0b3AtY29sb3I9IiM0QjgxRkYiLz4KPHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjNEI4MUZGIiBzdG9wLW9wYWNpdHk9IjAiLz4KPC9saW5lYXJHcmFkaWVudD4KPC9kZWZzPgo8L3N2Zz4K") left top/100% 100% no-repeat}
+.radial-graph .card-hd .deco{position:absolute;left:0;top:-10px;width:clamp(46px,3.7vw,60px);
+  height:clamp(41px,3.25vw,53px);color:#4b81ff;pointer-events:none;
+  filter:drop-shadow(0 3px 6px rgba(75,129,255,.3))}
+.radial-graph .card-hd b{position:relative;font-size:clamp(13px,.95vw,17px);font-weight:800;
+  letter-spacing:clamp(1px,.11vw,2px);color:var(--txt);white-space:nowrap;
+  text-shadow:0 1px 0 rgba(255,255,255,.45)}
+.radial-graph .card-hd em{position:relative;margin-left:auto;padding-right:clamp(8px,.8vw,14px);font-style:normal;
+  font-size:clamp(8px,.56vw,11px);font-weight:700;letter-spacing:1.4px;
+  color:rgba(56,65,97,.36);white-space:nowrap}
+
+/* tabs */
+.radial-graph .tabs{position:relative;flex:none;display:flex;align-items:flex-start;gap:clamp(12px,.92vw,18px);
+  height:clamp(26px,2vw,34px);padding-left:clamp(14px,.85vw,16px)}
+.radial-graph .tab{position:relative;font-size:clamp(11px,.73vw,14px);font-weight:400;line-height:20px;
+  color:var(--txt);padding-bottom:4px;white-space:nowrap;transition:color .16s}
+.radial-graph .tab:hover{color:var(--blue)}
+.radial-graph .tab.on{color:var(--blue);font-weight:700}
+.radial-graph .tab.on::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;border-radius:2px;background:var(--blue)}
+
+/* card body */
+.radial-graph .card-bd{flex:1;min-height:0;display:flex;flex-direction:column;padding:clamp(6px,.7vh,10px) clamp(14px,.9vw,18px) 0}
+.radial-graph .no-tabs .card-bd{padding-top:clamp(12px,1.5vh,20px)}
+.radial-graph .pane{display:none;flex:1;min-height:0;flex-direction:column}
+.radial-graph .pane.show{display:flex}
+.radial-graph .hint{margin-top:auto;padding-top:8px;font-size:clamp(9px,.58vw,11px);color:var(--txt3);line-height:1.6}
+
+/* KPI */
+.radial-graph .kpis{display:grid;grid-template-columns:1fr 1fr;gap:clamp(8px,.65vw,13px);flex:1;min-height:0}
+.radial-graph .kpi{display:flex;flex-direction:column;justify-content:center;padding:clamp(6px,.56vw,11px);min-height:0;
+  border-radius:12px;background:linear-gradient(160deg,rgba(255,255,255,.6),rgba(255,255,255,.2));
+  border:1px solid rgba(255,255,255,.66);box-shadow:inset 0 1px 0 rgba(255,255,255,.6)}
+.radial-graph .kpi span{display:block;color:var(--txt2);font-size:clamp(9px,.64vw,12px);white-space:nowrap}
+.radial-graph .kpi b{display:block;font-family:var(--num);color:var(--blue-d);font-size:clamp(20px,1.52vw,31px);
+  line-height:1.06;margin:clamp(1px,.25vh,4px) 0 clamp(4px,.55vh,7px);font-weight:700;font-variant-numeric:tabular-nums}
+.radial-graph .kpi b small{font-size:.4em;color:var(--txt3);font-weight:600;margin-left:2px}
+.radial-graph .bar{position:relative;height:5px;border-radius:4px;background:rgba(255,255,255,.68)}
+.radial-graph .bar i{position:relative;display:block;height:100%;border-radius:4px;
+  background:linear-gradient(90deg,rgba(122,163,255,.55),var(--blue))}
+.radial-graph .bar i::after{content:"";position:absolute;right:-4px;top:50%;width:9px;height:9px;border-radius:50%;
+  transform:translateY(-50%);background:radial-gradient(circle at 35% 30%,#fff 0,#7ea6ff 45%,#3a6fe6 100%);
+  box-shadow:0 0 0 2px rgba(75,129,255,.16)}
+
+/* 可信度圆环 */
+.radial-graph .cred-sum{display:flex;align-items:center;gap:clamp(14px,1.45vw,26px);flex:1;min-height:0}
+.radial-graph .donut{position:relative;width:clamp(92px,7.8vw,150px);height:clamp(92px,7.8vw,150px);border-radius:50%;flex:none;
+  background:conic-gradient(var(--green) 0 96%,var(--orange) 96% 100%);
+  box-shadow:0 0 0 clamp(5px,.45vw,8px) rgba(255,255,255,.26),0 0 0 calc(clamp(5px,.45vw,8px) + 1px) rgba(75,129,255,.14)}
+.radial-graph .donut::after{content:"";position:absolute;inset:16%;border-radius:50%;
+  background:linear-gradient(180deg,rgba(255,255,255,.7),rgba(255,255,255,.32))}
+.radial-graph .donut b{position:absolute;inset:0;display:grid;place-items:center;z-index:1;color:var(--blue-d);
+  font-family:var(--num);font-size:clamp(18px,1.42vw,27px);font-weight:700}
+.radial-graph .cred-list{flex:1;min-width:0}
+.radial-graph .cred-list div{display:flex;align-items:center;gap:8px;padding:clamp(5px,.85vh,9px) 0;
+  font-size:clamp(10px,.73vw,14px);color:var(--txt2);border-bottom:1px dashed rgba(75,129,255,.16)}
+.radial-graph .cred-list div:last-child{border-bottom:0}
+.radial-graph .cred-list i{width:8px;height:8px;border-radius:50%;flex:none;box-shadow:0 0 0 3px rgba(75,129,255,.08)}
+.radial-graph .cred-list b{margin-left:auto;color:var(--txt);font-variant-numeric:tabular-nums;
+  font-family:var(--num);font-size:1.15em;font-weight:700}
+.radial-graph .link-btn{display:block;width:100%;margin-top:clamp(6px,.8vh,10px);height:clamp(28px,3.2vh,34px);
+  border-radius:17px;border:1px solid var(--line2);
+  background:linear-gradient(180deg,rgba(255,255,255,.6),rgba(255,255,255,.22));
+  color:var(--blue);font-size:clamp(10px,.64vw,13px);font-weight:700;letter-spacing:1px;transition:.18s}
+.radial-graph .link-btn:hover{background:rgba(75,129,255,.14);box-shadow:0 0 0 3px rgba(75,129,255,.08)}
+
+/* 排行 / 列表 */
+.radial-graph .rows{display:flex;flex-direction:column;gap:clamp(5px,.55vh,9px);min-height:0;overflow:auto;padding-right:2px}
+.radial-graph .row{display:flex;align-items:center;gap:clamp(6px,.55vw,10px);min-height:clamp(16px,1.55vh,22px);
+  font-size:clamp(10px,.72vw,14px);color:var(--txt);line-height:1.25}
+.radial-graph .row .rname{flex:0 0 clamp(70px,5.3vw,100px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.radial-graph .row .track{position:relative;flex:1;height:4px;border-radius:4px;
+  background:rgba(255,255,255,.62);box-shadow:inset 0 1px 2px rgba(75,110,170,.05)}
+.radial-graph .row .track i{position:absolute;left:0;top:0;height:100%;border-radius:4px;
+  background:linear-gradient(90deg,rgba(122,163,255,.5),var(--blue))}
+.radial-graph .row .track i::after{content:"";position:absolute;right:-4px;top:50%;width:9px;height:9px;border-radius:50%;
+  transform:translateY(-50%);background:radial-gradient(circle at 35% 30%,#fff 0,#7ea6ff 45%,#3a6fe6 100%);
+  box-shadow:0 0 0 2px rgba(75,129,255,.16)}
+.radial-graph .row .rv{flex:0 0 clamp(30px,2.3vw,44px);text-align:right;font-family:var(--num);font-weight:700;
+  color:var(--txt);font-variant-numeric:tabular-nums}
+.radial-graph .row.warn .track i{background:linear-gradient(90deg,rgba(255,196,120,.6),var(--orange))}
+.radial-graph .row.warn .track i::after{background:radial-gradient(circle at 35% 30%,#fff 0,#ffc06a 45%,#e2831a 100%);
+  box-shadow:0 0 0 2px rgba(255,169,64,.18)}
+
+/* 小统计 */
+.radial-graph .micro{display:grid;grid-template-columns:repeat(3,1fr);gap:clamp(8px,.7vw,12px);margin-top:clamp(8px,.8vh,12px)}
+.radial-graph .micro div{text-align:center;padding:clamp(7px,.7vw,11px) 2px;border-radius:10px;
+  background:linear-gradient(180deg,rgba(255,255,255,.56),rgba(255,255,255,.2));
+  border:1px solid rgba(255,255,255,.62)}
+.radial-graph .micro b{display:block;color:var(--blue-d);font-family:var(--num);font-size:clamp(20px,1.45vw,28px);font-weight:700}
+.radial-graph .micro span{color:var(--txt2);font-size:clamp(8px,.54vw,10px);white-space:nowrap}
+.radial-graph .statelines{flex:1;display:flex;flex-direction:column;justify-content:space-around}
+.radial-graph #collegeRows{display:grid;grid-auto-rows:minmax(0,1fr);gap:0;overflow:hidden}
+.radial-graph #collegeRows .row{min-height:0;font-size:clamp(9px,.65vw,12.5px)}
+.radial-graph .stateline{display:flex;justify-content:space-between;align-items:center;padding:clamp(4px,.75vh,8px) 0;
+  border-bottom:1px dashed rgba(75,129,255,.16);font-size:clamp(10px,.7vw,13px);color:var(--txt2)}
+.radial-graph .stateline:last-child{border-bottom:0}
+.radial-graph .stateline b{color:var(--txt);font-family:var(--num);font-weight:700;font-variant-numeric:tabular-nums}
+.radial-graph .live-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--green);
+  box-shadow:0 0 0 3px rgba(60,200,108,.16);margin-right:6px;vertical-align:middle;
+  animation:rg-pulse 2s ease-in-out infinite}
+@keyframes rg-pulse{50%{opacity:.35}}
+
+/* 雷达 */
+.radial-graph .radar-wrap{flex:1;min-height:0;display:grid;place-items:center;color:var(--txt2);padding:2px 0;overflow:hidden}
+.radial-graph .radar-wrap svg{display:block;width:min(100%,clamp(120px,16.5vh,190px));height:auto;max-height:100%;overflow:visible}
+
+/* 图谱组件只渲染中央舞台：单列铺满。
+   （原 header.css 末尾的覆盖规则；删除 HUD 飘带后仍需保留，否则 .layout 的三列网格会把舞台挤到第一列） */
+.radial-graph .layout{grid-template-columns:minmax(0,1fr)!important}
+.radial-graph .layout>.panel{display:none!important}

@@ -1,0 +1,9 @@
+{
+  "name": "@graph/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "跨图谱通用工具（框架无关、图谱无关）：资源路径 / 全屏 / toast / 主线程让出",
+  "main": "./src/index.js",
+  "module": "./src/index.js"
+}
