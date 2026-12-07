@@ -2566,12 +2566,14 @@ export function drawBirdView() {
     const headLogH = S.CTRL.colHeadHeightMode === 'custom'
       ? Math.max(20, Math.min(120, +S.CTRL.colHeadHeight || 40))
       : ((S.THEME && S.THEME.head && S.THEME.head.capH) || 28);
-    const hh = Math.max(2, headLogH * S.K * sBlock);
+    // 横向按 sX（与位置同一套映射）、纵向按 sY：列头是横跨整列的长条，
+    // 全量展开时 sY 远小于 sX，用等比系数 sBlock 会把列头压成一个小点。
+    const hh = Math.max(2, headLogH * S.K * sY);
     for (let ci = 0; ci < COLS.length; ci += 1) {
       if (S.hiddenCols.has(ci)) continue;
       const head = S.headRects[ci];
       if (!head || !head.w) continue;
-      const bw = Math.max(3, head.w * sBlock);
+      const bw = Math.max(3, head.w * sX);
       birdRoundRect(ctx, X(head.x + head.w / 2) - bw / 2, Y(headTop), bw, hh, Math.min(hh / 2, 3));
       ctx.globalAlpha = 0.95;
       ctx.fillStyle = '#' + columnAt(S.THEME, ci).dot.toString(16).padStart(6, '0');
@@ -2616,8 +2618,10 @@ export function drawBirdView() {
       if (bx1 == null || hd.x + hd.w > bx1) bx1 = hd.x + hd.w;
     }
     if (bx0 != null && (span.headerTop != null || span.footerTop != null)) {
-      const bw = Math.max(3, (bx1 - bx0) * sBlock);
-      const bh = Math.max(2, span.hH * sBlock);
+      // 条带横跨列带：宽度用 sX 铺满、高度用 sY；最小高度取 4px，
+      // 否则全量展开（纵向压缩）下会退化成一条「空心小点」。
+      const bw = Math.max(3, (bx1 - bx0) * sX);
+      const bh = Math.max(4, span.hH * sY);
       const paintBar = (wy) => {
         birdRoundRect(ctx, X((bx0 + bx1) / 2) - bw / 2, Y(wy), bw, bh, bh / 2);
         ctx.globalAlpha = 0.95;
