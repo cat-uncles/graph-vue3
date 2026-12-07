@@ -687,9 +687,19 @@ export function pageBarOffsets() {
 }
 
 /**
+ * 底部浮动控件（底部搜索条 / 左下缩放 / 右下工具按钮）占用的安全高度（CSS px）。
+ * 页尾总览条默认贴视口底边，会被这些浮层整个盖住；有页尾时把条带整体抬到控件上方。
+ */
+export function pageBarControlInset() {
+  const h = (S.BR && (S.BR.fullHeight || S.BR.height)) || 800;
+  return Math.max(48, Math.min(76, Math.round(h * 0.07)));
+}
+
+/**
  * 页头 / 页尾总览条占用的上下高度（设计 px）：
  * 条带画在画布内（canvas 内容），内容区（BR）据此内缩，列头/空间都从条带下方开始。
  * 纵向偏移（页头下移 / 页尾上移）并入内缩，列头与内容带随条带一起让位。
+ * 页尾还要额外让出底部浮动控件的高度，条带才不会压在搜索 / 工具条下面。
  */
 export function pageBarInsets() {
   const C = S.CTRL || {};
@@ -698,7 +708,10 @@ export function pageBarInsets() {
   const pad = 6 * S.K;
   const off = pageBarOffsets();
   const top = C.pageHeaderVisible === true && P.header && P.header.length ? h + pad + off.head : 0;
-  const bot = C.pageFooterVisible === true && P.footer && P.footer.length ? h + pad + off.foot : 0;
+  const footerOn = C.pageFooterVisible === true && P.footer && P.footer.length;
+  // 全量展开时页尾排在全部内容之后（不是贴视口底边），不需要为底部控件让位
+  const controls = footerOn && C.layoutMode !== 'list' ? pageBarControlInset() : 0;
+  const bot = footerOn ? h + pad + off.foot + controls : 0;
   return { top, bot };
 }
 
@@ -713,12 +726,13 @@ export function pageBarInsets() {
 export function columnBandBottom() {
   const C = S.CTRL || {};
   const P = S.PAGEBARS || {};
+  const fitScale = (S.searchFit || 1) * viewS() || 1;
   let bottom = toWorldY(S.BR.fullHeight || S.BR.height);
   if (C.pageFooterVisible === true && P.footer && P.footer.length) {
-    bottom -= (pageBarHeightK() + 12 * S.K + pageBarOffsets().foot);
+    // 页尾条带 + 底部浮动控件（屏幕 px 按当前缩放换算回世界单位）
+    bottom -= (pageBarHeightK() + 12 * S.K + pageBarOffsets().foot + pageBarControlInset() / fitScale);
   }
   if (C.colHeightMode === 'custom' && +C.colHeight > 0) {
-    const fitScale = (S.searchFit || 1) * viewS() || 1;
     bottom = Math.min(bottom, contentTopY() + (+C.colHeight) / fitScale);
   }
   return bottom;

@@ -96,6 +96,11 @@ export const DEFAULT_CTRL = {
   searchMatch: 'all', // 搜索匹配：name 只匹配名称（默认精确） | all 全字段匹配
   /* 连线 */
   wireVisible: true,
+  /* 允许的连线方向：
+     ltr  = 仅左→右（默认，只用 relNext）
+     both = 同时允许左→右（relNext）+ 右→左（relPrev）
+     圆心→首列连线永远是左→右，不受此配置影响 */
+  wireDirection: 'ltr',
   wireColor: 'dynamic',
   /* 节点拉线（端口拖拽建连的预览线）配色：static 深蓝（默认） | dynamic 跟随源节点列主题色 */
   wireDragColor: 'static',
@@ -161,5 +166,20 @@ export const DEFAULT_CTRL = {
      页头整体下移（列头 / 内容区同步让位）；固定高度下页尾整体上移
      （离可视底边的距离增大，用于避开底部工具条等浮层） */
   pageHeaderOffset: 0,
-  pageFooterOffset: 0
+  pageFooterOffset: 0,
+  /* 加载进度条（图谱加载层）：
+     auto = 渐进式构建或节点数达到 loadingThreshold 才显示；always = 总是；off = 关闭自动显示。
+     宿主 loading=true / showLoading() 不受 off 影响；loading=false 才是硬关闭。 */
+  loadingMode: 'auto',
+  /* 加载层样式：bar 进度条（默认）| ring 环形 */
+  loadingStyle: 'bar',
+  /* auto 模式下节点总数达到该值才显示（默认 3000） */
+  loadingThreshold: 3000,
+  /* 加载层最短展示时长（ms），避免小图一闪而过 */
+  loadingMinMs: 400,
+  /* 文案覆盖：空 = 用 DISPLAY_TEXTS.loading 的对应文案 */
+  loadingTitle: '',
+  loadingDataText: '',
+  loadingRenderText: '',
+  loadingDoneText: ''
 };

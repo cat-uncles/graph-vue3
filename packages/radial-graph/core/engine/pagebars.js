@@ -9,7 +9,7 @@
  * 条目数据由 Vue 通过 setPageBarItems 传入（[{ label, value, unit, icon }] 或字符串）。
  */
 import { S, COLS } from './state';
-import { layerGeom, pageBarHeightK, toWorldY, viewS, pageBarOffsets, columnBandBottom } from './geometry';
+import { layerGeom, pageBarHeightK, toWorldY, viewS, pageBarOffsets, pageBarControlInset, columnBandBottom } from './geometry';
 import { txt, isLight } from './theme';
 
 /** 统一成 { label, value, unit, icon }，过滤空条目 */
@@ -190,9 +190,9 @@ export function drawPageBars() {
       // 自定义列高：内容带较短，页尾紧随内容带下方
       drawBar(ctx, footer, band, contentBottomWorld() + gap, H, K);
     } else {
-      // 自适应：按页头的镜像布局贴可视窗口最底边（条带下沿距底 6K），
-      // 再按设置里的「页尾上移量」整体上移（用于避开底部工具条等浮层）
-      const viewBottom = toWorldY(S.BR.fullHeight || S.BR.height);
+      // 自适应：贴可视窗口底边，但要抬到「底部搜索 / 缩放 / 工具条」上方，
+      // 否则条带会被这些浮动控件整个盖住；再按设置里的「页尾上移量」继续上移
+      const viewBottom = toWorldY((S.BR.fullHeight || S.BR.height || 0) - pageBarControlInset());
       drawBar(ctx, footer, band, viewBottom - gap - pageBarOffsets().foot - H, H, K);
     }
   }

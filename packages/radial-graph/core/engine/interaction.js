@@ -23,6 +23,7 @@ import { nodeCardWidth, nodeCardHeight, rebuildColumnTextures, NODE_W_MIN, NODE_
 import {
   pickNode, colAt, normalizeOffset, clampColumnOff, bounceMaxOff, visiblePos, portPoint, portPosOf,
   keysOfCol, nextVisibleColOf, rebuildColumnNodes, buildNodes, measureListContent, applyColumnFilter, nodeWorldPos, wirePointAt,
+  wireEnds, wireCanStartEdge, wireCanTargetEdge, prevVisibleColOf,
   startNodeDrag, updateNodeDrag, endNodeDrag, nodeControlAt, toggleNodeSelection, toggleColumnSelection
 } from './nodes';
 
@@ -35,20 +36,28 @@ import {
  */
 function parentsOf(key) {
   const out = [];
+  const seen = new Set();
   const nbrs = S.adjacency && S.adjacency.get(key);
   if (!nbrs) return out;
+  const ci = colOfKey(key);
   nbrs.forEach((n) => {
-    if (S.relMap && S.relMap.has(n + '>' + key)) out.push(n);
+    if (seen.has(n) || colOfKey(n) >= ci) return;
+    seen.add(n);
+    out.push(n);
   });
   return out;
 }
 
 function childrenOf(key) {
   const out = [];
+  const seen = new Set();
   const nbrs = S.adjacency && S.adjacency.get(key);
   if (!nbrs) return out;
+  const ci = colOfKey(key);
   nbrs.forEach((n) => {
-    if (S.relMap && S.relMap.has(key + '>' + n)) out.push(n);
+    if (seen.has(n) || colOfKey(n) <= ci) return;
+    seen.add(n);
+    out.push(n);
   });
   return out;
 }
@@ -64,7 +73,7 @@ function adjacentHighlight(k) {
       const fk = k + '>' + nb;
       const rk = nb + '>' + k;
       if (S.relMap && S.relMap.has(fk)) rels.add(fk);
-      else if (S.relMap && S.relMap.has(rk)) rels.add(rk);
+      if (S.relMap && S.relMap.has(rk)) rels.add(rk);
     });
   }
   return { nodes, rels };
@@ -175,11 +184,9 @@ function distToSeg(px, py, ax, ay, bx, by) {
 
 /** 点到某条连线（三次贝塞尔，按端口坐标）的最小距离，用于「鼠标移入线才显示叉号」 */
 function distToWire(gx, gy, r) {
-  const a = visiblePos(r.a);
-  const b = visiblePos(r.b);
-  if (!a || !b) return Infinity;
-  const [x1, y1] = portPoint(a, r.a, 's');
-  const [x2, y2] = portPoint(b, r.b, 't');
+  const ends = wireEnds(r);
+  if (!ends) return Infinity;
+  const { x1, y1, x2, y2 } = ends;
   // 端点包围盒粗筛：鼠标离这条线很远时直接放弃，不再做 24 段贝塞尔采样。
   // 全量展开时（posMap 含全部节点）连线可达上千条，没有这一步每次鼠标移动都要算几万个曲线点。
   // 外扩量取「端部直线 + 默认控制点拉距」的上限，够包含设置里 ±1 的纵向控制点偏移。
@@ -221,11 +228,9 @@ function wireHitAt(gx, gy) {
 /** 连线中点与「取消」按钮半径（与 drawWires 绘制口径一致）。 */
 function wireButtonOf(r) {
   if (!r) return null;
-  const a = visiblePos(r.a);
-  const b = visiblePos(r.b);
-  if (!a || !b) return null;
-  const [x1, y1] = portPoint(a, r.a, 's');
-  const [x2, y2] = portPoint(b, r.b, 't');
+  const ends = wireEnds(r);
+  if (!ends) return null;
+  const { x1, y1, x2, y2 } = ends;
   // 与 drawWires 画 ✕ 的位置保持一致：取曲线 t=0.5 的点，而不是两端点的直线中点
   // （弯曲 / 长途连线上两者能差出几十像素，点看得见的 ✕ 反而判不中）
   const [mx, my] = wirePointAt(x1, y1, x2, y2, 0.5);
@@ -754,7 +759,8 @@ function confirmWireDelete() {
       bKey: st.b,
       fromCi: colOfKey(st.a),
       toCi: colOfKey(st.b),
-      kind: relKind
+      kind: relKind,
+      direction: (rel && rel.dir) || 'ltr'
     });
   } else {
     toast(DISPLAY_TEXTS.wireDelete.done);
@@ -788,24 +794,27 @@ export function toast(msg) {
 
 /** 命中可起拖的源端口（卡片右缘中点），阈值 8K。 */
 function sourcePortAt(gx, gy) {
-  if (!S.OPTIONS.showWires || !S.OPTIONS.showWireCreate || !S.CTRL.wireVisible) return '';
-  let best = '';
+  if (!S.OPTIONS.showWires || !S.OPTIONS.showWireCreate || !S.CTRL.wireVisible) return null;
+  let best = null;
   let bd = 8 * S.K;
   // 视口外端口命中不到（见 anyPortAt 的说明）：全量展开时 posMap 含全部节点，
   // 不裁的话每次鼠标移动都要对 500+ 个看不见的端口算一遍距离。
   const viewTop = toWorldY(0);
   const viewBottom = toWorldY(S.BR.fullHeight || S.BR.height);
   S.posMap.forEach((arr, key) => {
-    if (nextVisibleColOf(key) < 0) return;
     const p = visiblePos(key);
     if (!p) return;
     if (p.y + (p.h || 0) < viewTop - 16 * S.K || p.y > viewBottom + 16 * S.K) return;
-    const [x, y] = portPoint(p, key, 's');
-    const d = Math.hypot(gx - x, gy - y);
-    if (d < bd) {
-      bd = d;
-      best = key;
-    }
+    // ltr 只有右缘可起拖；both 模式下左缘 = 右→左（连上一列）
+    ['right', 'left'].forEach((edge) => {
+      if (!wireCanStartEdge(key, edge)) return;
+      const [x, y] = portPoint(p, key, edge);
+      const d = Math.hypot(gx - x, gy - y);
+      if (d < bd) {
+        bd = d;
+        best = { key: key, edge: edge };
+      }
+    });
   });
   return best;
 }
@@ -813,14 +822,7 @@ function sourcePortAt(gx, gy) {
 /** 命中任意端口（源端 / 被连接的目标端），返回 { key, side }；用于悬停放大反馈。 */
 function anyPortAt(gx, gy) {
   if (!S.OPTIONS.showWires || !S.OPTIONS.showWireCreate || !S.CTRL.wireVisible) return null;
-  // 圆心区域隐藏时，首列节点左侧没有上游，目标（左）端口不可命中
-  const coreHidden = (S.CTRL.coreDisplay || 'both') === 'none';
-  let firstCol = -1;
-  if (coreHidden) {
-    for (let i = 0; i < COLS.length; i += 1) {
-      if (!S.hiddenCols.has(i)) { firstCol = i; break; }
-    }
-  }
+  // 源 / 目标端口是否可命中由 wireCanStart / wireCanTarget 统一判断（方向、首末列、圆心显隐）
   let best = null;
   let bd = 8 * S.K;
   const viewTop = toWorldY(0);
@@ -830,15 +832,13 @@ function anyPortAt(gx, gy) {
     if (!p) return;
     // 视口外的端口画不到、也点不到；跳过（list 模式 posMap 是全部节点）
     if (p.y + (p.h || 0) < viewTop - 16 * S.K || p.y > viewBottom + 16 * S.K) return;
-    const sides = ['s'];
-    if (key.indexOf('core') !== 0 && !(coreHidden && colOfKey(key) === firstCol)) sides.push('t');
-    sides.forEach((side) => {
-      if (side === 's' && nextVisibleColOf(key) < 0) return;
-      const [x, y] = portPoint(p, key, side);
+    ['left', 'right'].forEach((edge) => {
+      if (!wireCanStartEdge(key, edge) && !wireCanTargetEdge(key, edge)) return;
+      const [x, y] = portPoint(p, key, edge);
       const d = Math.hypot(gx - x, gy - y);
       if (d < bd) {
         bd = d;
-        best = { key, side };
+        best = { key: key, side: edge };
       }
     });
   });
@@ -851,9 +851,10 @@ function targetPortAt(gx, gy) {
   if (!d) return '';
   let best = '';
   let bd = 12 * S.K;
+  const targetSide = d.dir === 'rtl' ? 'right' : 'left';
   keysOfCol(d.targetCi).forEach(k => {
     if (k === d.fromKey) return; // 不能自己连自己
-    const p = portPosOf(k, 't');
+    const p = portPosOf(k, targetSide);
     if (!p) return;
     const dist = Math.hypot(gx - p[0], gy - p[1]);
     if (dist < bd) {
@@ -865,17 +866,21 @@ function targetPortAt(gx, gy) {
 }
 
 /** 开始从源端口拖出连线。 */
-function beginWireDrag(key, gx, gy) {
-  const targetCi = nextVisibleColOf(key);
+function beginWireDrag(key, gx, gy, edge) {
+  const fromEdge = edge === 'left' ? 'left' : 'right';
+  const dir = key.indexOf('core') === 0 ? 'ltr' : (fromEdge === 'left' ? 'rtl' : 'ltr');
+  const targetCi = dir === 'rtl' ? prevVisibleColOf(key) : nextVisibleColOf(key);
   if (targetCi < 0) {
-    toast(DISPLAY_TEXTS.wireCreate.noNext);
+    toast(dir === 'rtl' ? DISPLAY_TEXTS.wireCreate.noPrev : DISPLAY_TEXTS.wireCreate.noNext);
     return;
   }
-  const p = portPosOf(key, 's');
+  const p = portPosOf(key, fromEdge);
   S.wireDrag = {
     fromKey: key,
     fromCi: colOfKey(key),
-    targetCi,
+    targetCi: targetCi,
+    dir: dir,
+    edge: fromEdge,
     sx: p ? p[0] : gx,
     sy: p ? p[1] : gy,
     cx: gx,
@@ -923,14 +928,21 @@ function finishWireDrag() {
     toast(DISPLAY_TEXTS.wireCreate.self);
     return;
   }
-  if (S.relations.some(r => r.a === d.fromKey && r.b === b)) {
+  /*
+   * 关系按「源 → 目标」存放：ltr 左→右，rtl 右→左；relNext / relPrev 分别承载。
+   * 拖拽起点 key 就是 fromKey，落点就是 toKey。
+   */
+  const dir = d.dir || 'ltr';
+  const aKey = d.fromKey;
+  const bKey = b;
+  if (S.relations.some(r => r.a === aKey && r.b === bKey)) {
     toast(DISPLAY_TEXTS.wireCreate.exists);
     return;
   }
   // 取消过的关联重新拉上：从 removedRels 里删掉，否则 buildRelations 会继续跳过
-  S.removedRels.delete(d.fromKey + '>' + b);
-  if (!S.extraRels.some(e => e && e.a === d.fromKey && e.b === b)) {
-    S.extraRels.push({ a: d.fromKey, b, kind: d.fromKey.indexOf('core') === 0 ? 'core' : 'normal' });
+  S.removedRels.delete(aKey + '>' + bKey);
+  if (!S.extraRels.some(e => e && e.a === aKey && e.b === bKey)) {
+    S.extraRels.push({ a: aKey, b: bKey, kind: aKey.indexOf('core') === 0 ? 'core' : 'normal', dir: dir });
   }
   buildRelations();
   refreshHighlight(); // 关系变了，按当前选中节点重算高亮
@@ -939,10 +951,13 @@ function finishWireDrag() {
   // 页面已接管时不再提示「已添加关联」，由页面的保存成功/失败提示负责。
   if (S.ACTIONS.onWireCreate) {
     S.ACTIONS.onWireCreate({
-      fromKey: d.fromKey,
-      toKey: b,
-      fromCi: colOfKey(d.fromKey),
-      toCi: colOfKey(b)
+      fromKey: aKey,
+      toKey: bKey,
+      fromCi: colOfKey(aKey),
+      toCi: colOfKey(bKey),
+      direction: dir,
+      visualFromKey: aKey,
+      visualToKey: bKey
     });
   } else {
     toast(DISPLAY_TEXTS.wireCreate.added);
@@ -1061,15 +1076,16 @@ export function bindInteraction() {
     // 节点可点选；源端口显示十字光标提示可拖出连线；开启拖动（或全量展开 / 原始尺寸视图）才显示平移光标
     const canDrag = S.OPTIONS.dragEnabled || S.CTRL.layoutMode === 'list' || S.CTRL.viewMode === 'actual';
     // 记录鼠标是否正压在端口上（源端或目标端）：drawPorts 据此放大端口 + 脉冲光圈
-    const portHit = !cardCtl && !S.wireDrag ? anyPortAt(gx, gy) : null;
+    const portHit = !S.wireDrag ? anyPortAt(gx, gy) : null;
+    const portCanDrag = !!(portHit && wireCanStartEdge(portHit.key, portHit.side));
     S.hoverPortKey = portHit ? portHit.key : '';
     S.hoverPortSide = portHit ? portHit.side : '';
-    canvas.style.cursor = cardCtl
-      ? cardCtl.type === 'grip'
-        ? 'grab'
-        : 'pointer'
-      : portHit && portHit.side === 's'
-        ? 'crosshair'
+    canvas.style.cursor = portCanDrag
+      ? 'crosshair'
+      : cardCtl
+        ? cardCtl.type === 'grip'
+          ? 'grab'
+          : 'pointer'
         : node
           ? 'pointer'
           : ci >= 0 && canDrag
@@ -1110,6 +1126,12 @@ export function bindInteraction() {
 
     // 拖动换序进行中：其他按下忽略（松手才结算）
     if (S.dragNode) return;
+    // 端口优先：both 模式下左缘端口与卡内拖动 ⠿ 重叠，端口命中半径很小，先判端口
+    const srcPre = sourcePortAt(gx, gy);
+    if (srcPre) {
+      beginWireDrag(srcPre.key, gx, gy, srcPre.edge);
+      return;
+    }
     // 卡内控件（拖动 ⠿ / 选择框）：先于节点点选
     const cardCtl = nodeControlAt(gx, gy);
     if (cardCtl) {
@@ -1147,12 +1169,7 @@ export function bindInteraction() {
       handleNodeAction(icon.action, S.hoveredKey);
       return;
     }
-    // 源端口优先于节点点选：按住端口拉出连线，松手连到下一级节点
-    const srcKey = sourcePortAt(gx, gy);
-    if (srcKey) {
-      beginWireDrag(srcKey, gx, gy);
-      return;
-    }
+    // 源端口优先于节点点选：按住端口拉出连线，松手连到目标节点
     const ns = pickNode(gx, gy);
     if (ns) {
       // 按下节点：先只记一笔「可能是拖动画布」；**不立即 beginPan**，
@@ -2267,8 +2284,16 @@ function birdBounds() {
   // 列位置（ARC_CX）也要进缓存 key：图例隐藏列后剩余列有 620ms 滑动动画，
   // 只用「隐藏列集合」做 key 会把动画开始瞬间的旧位置缓存下来 → 色块 / 视口框错位。
   const arcSig = S.ARC_CX.map(v => Math.round(v * 10000)).join(',');
+  // 圆心区域（coreDisplay）显隐 / 尺寸也会改变包围盒（圆 + 校名框），必须进缓存 key
+  const coreMode = S.CTRL.coreDisplay || 'both';
+  const coreTb = coreMode === 'none' ? null : coreTitleBox();
+  const coreSig = coreMode === 'none'
+    ? 'none'
+    : coreMode + '|' + Math.round(coreTrackRadius() * 1000) + '|' +
+      Math.round(coreTb.w) + 'x' + Math.round(coreTb.h);
   const key = list.length + '|' + Math.round(S.K * 1000) + '|' + (S.CTRL.layoutMode || '') +
-    '|' + Math.round(S.CONTENT_H || 0) + '|' + [...S.hiddenCols].sort().join(',') + '|' + arcSig;
+    '|' + Math.round(S.CONTENT_H || 0) + '|' + [...S.hiddenCols].sort().join(',') + '|' + arcSig +
+    '|' + coreSig;
   if (!fixed && S.__birdBoundsKey === key && S.__birdBounds) return S.__birdBounds;
   let x0 = Infinity;
   let y0 = Infinity;
@@ -2285,6 +2310,31 @@ function birdBounds() {
     if (p.y < y0) y0 = p.y;
     if (p.x + p.w > x1) x1 = p.x + p.w;
     if (p.y + p.h > y1) y1 = p.y + p.h;
+  }
+  /*
+   * 圆心区域：不在列精灵里（ci=-1），必须单独并入包围盒。
+   * 否则鸟瞰图会从首列开始映射，圆心（在首列左侧）被画到面板外 —— 表现为「看不到圆心」。
+   */
+  if (coreMode !== 'none' && coreTb) {
+    const coreNs = S.nodeSprites[S.nodeSprites.length - 1];
+    if (coreNs && coreNs.core) {
+      const cp = nodeWorldPos(coreNs);
+      const R = coreTrackRadius();
+      if (coreMode !== 'title') {
+        x0 = Math.min(x0, cp.x - R);
+        x1 = Math.max(x1, cp.x + R);
+        y0 = Math.min(y0, cp.y - R);
+        y1 = Math.max(y1, cp.y + R);
+      }
+      if (coreMode !== 'circle') {
+        const by = coreMode !== 'title' ? cp.y + R + 13 * coreTb.CS : cp.y - coreTb.h / 2;
+        const cy = by + coreTb.h / 2;
+        x0 = Math.min(x0, cp.x - coreTb.w / 2);
+        x1 = Math.max(x1, cp.x + coreTb.w / 2);
+        y0 = Math.min(y0, cy - coreTb.h / 2);
+        y1 = Math.max(y1, cy + coreTb.h / 2);
+      }
+    }
   }
   const pad = 10 * S.K;
   // 顶部把列头区域也算进包围盒（列头不画，但视口框要能移动到这里，对应主画布顶部）
@@ -2461,7 +2511,11 @@ export function drawBirdView() {
   const fixed = S.CTRL.layoutMode !== 'list';
   const all = fixed ? (S.visibleSprites || []) : S.nodeSprites;
   const step = Math.max(1, Math.ceil(all.length / 2000));
-  const coreNs = all.length && all[all.length - 1].core ? all[all.length - 1] : null;
+  // 圆心精灵固定是 nodeSprites 最后一个（ci=-1，不参与抽样 / 不在 visibleSprites 里也照样画）
+  const coreNs = (() => {
+    const last = S.nodeSprites[S.nodeSprites.length - 1];
+    return last && last.core ? last : null;
+  })();
   const paintCore = (ns) => {
     const p = nodeWorldPos(ns);
     ctx.fillStyle = '#2f6fe4';
@@ -2731,6 +2785,22 @@ export function bindToolbar() {
       document.querySelectorAll('#wireModes button').forEach(x => x.classList.toggle('on', x === b));
       S.CTRL.wireVisible = b.dataset.wire === '1';
       syncLinkedStates(); // 关闭连线后，配色 / 流光 / 箭头 / 端口 / 曲线子项置灰
+    };
+  });
+  // 连线展示方向：左→右 / 右→左（视觉反转；数据 relNext 不变，圆心→首列不反转）
+  document.querySelectorAll('#wireDirModes button').forEach(b => {
+    b.onclick = () => {
+      document.querySelectorAll('#wireDirModes button').forEach(x => x.classList.toggle('on', x === b));
+      S.CTRL.wireDirection = b.dataset.wiredir === 'both' ? 'both' : 'ltr';
+      // 方向切换会增删 relPrev 反向关系：重建关系索引，并清掉进行中的拉线 / 悬停
+      S.wireDrag = null;
+      S.hoverWire = '';
+      S.hoverPortKey = '';
+      S.hoverPortSide = '';
+      buildRelations();
+      refreshHighlight();
+      S.focusSig = '';
+      S.needFrame = true;
     };
   });
   // 连线配色：深蓝 / 动态彩色

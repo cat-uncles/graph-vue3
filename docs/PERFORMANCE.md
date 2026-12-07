@@ -49,7 +49,8 @@
 - **问题**：一次同步创建 10 万/100 万节点 = 一条超长任务，页面冻结、loading 动画停。
 - **做法**：按列/按块分帧构建，每块之间让出主线程；用 MessageChannel 而不是 setTimeout（嵌套 setTimeout 有 4ms 下限，几千次让出会白等数秒）。
 - **实现**：`engine/index.js`（`startProgressiveBuild`）、`engine/nodes.js`（`beginNodesBuild / appendColumnNodes / finishNodesBuild`）、`core/utils/yieldMain.js`（MessageChannel 队列）。
-- **迁移**：WebGL 场景同样按块创建 geometry/buffer；Three.js 可用 `requestIdleCallback` 或分帧 add 对象。
+- **进度**：`startEngine({ onBuildProgress })` 在构建过程中按阶段上报 `{ percent, phase, detail }`（关系 15→30、节点 30→95、收尾 98、完成 100），Vue 加载层据此显示「第 i/n 列、done/total」；回调按整数百分比节流，不影响构建。
+- **迁移**：WebGL 场景同样按块创建 geometry/buffer；Three.js 可用 `requestIdleCallback` 或分帧 add 对象；分帧构建务必同时上报进度，否则用户只看到「卡住」。
 
 ### 3. 纹理层
 - **问题**：每节点一张离屏 canvas 会吃十几 GB；每帧重排文字/阴影会卡；首次悬停才烘焙会卡一下。

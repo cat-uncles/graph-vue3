@@ -16,6 +16,7 @@ export function exportJson(options) {
       speed: col.speed,
       items: col.items,
       relNext: col.relNext,
+      relPrev: col.relPrev,
       coreLinks: col.coreLinks
     }))
   };

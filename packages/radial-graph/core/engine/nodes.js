@@ -991,6 +991,69 @@ export function nextVisibleColOf(key) {
   return next < COLS.length && !S.hiddenCols.has(next) ? next : -1;
 }
 
+/** 某列的上一个**可见**列下标（右侧往左连时用）。圆心没有前一级。 */
+export function prevVisibleColOf(key) {
+  if (!key || key.indexOf('core') === 0) return -1;
+  const m = /^c([0-9]+)i[0-9]+$/.exec(key);
+  if (!m) return -1;
+  // 跳过图例隐藏的列，取最近的上一个可见列
+  for (let i = +m[1] - 1; i >= 0; i -= 1) {
+    if (!S.hiddenCols.has(i)) return i;
+  }
+  return -1;
+}
+
+/** 是否同时允许左→右 + 右→左（默认仅左→右）。 */
+export function wireModeBoth() {
+  return S.CTRL.wireDirection === 'both';
+}
+
+/** 一条关系是否右→左（圆心连线永远左→右）。关系上带 dir；旧数据按列号推断。 */
+export function wireRtl(r) {
+  if (!r || r.kind === 'core') return false;
+  if (r.dir) return r.dir === 'rtl';
+  const ma = /^c([0-9]+)i/.exec(r.a);
+  const mb = /^c([0-9]+)i/.exec(r.b);
+  return !!(ma && mb && +ma[1] > +mb[1]);
+}
+
+/**
+ * 某节点某条边能否作为拖拽源：
+ *   ltr 模式：只有右缘（连下一列）；
+ *   both 模式：右缘→下一列（ltr），左缘→上一列（rtl）。
+ * 圆心始终从右缘出线连首列。
+ */
+export function wireCanStartEdge(key, edge) {
+  if (!key) return false;
+  if (key.indexOf('core') === 0) return edge === 'right' && nextVisibleColOf(key) >= 0;
+  if (edge === 'right') return nextVisibleColOf(key) >= 0;
+  if (edge === 'left') return wireModeBoth() && prevVisibleColOf(key) >= 0;
+  return false;
+}
+
+/**
+ * 某节点某条边能否作为被连接的目标端口：
+ *   左缘：来自左侧（ltr / 圆心）；
+ *   右缘：来自右侧（rtl，仅 both 模式）。
+ */
+export function wireCanTargetEdge(key, edge) {
+  if (!key || key.indexOf('core') === 0) return false;
+  const m = /^c([0-9]+)i[0-9]+$/.exec(key);
+  const ci = m ? +m[1] : -1;
+  if (edge === 'left') {
+    if ((S.CTRL.coreDisplay || 'both') !== 'none') return true;
+    return ci !== nextVisibleColOf('core:0');
+  }
+  if (edge === 'right') {
+    if (!wireModeBoth()) return false;
+    for (let i = ci + 1; i < COLS.length; i += 1) {
+      if (!S.hiddenCols.has(i)) return true;
+    }
+    return false;
+  }
+  return false;
+}
+
 /** 某列当前在 posMap 中的节点 key 列表。 */
 export function keysOfCol(ci) {
   const out = [];
@@ -1031,11 +1094,16 @@ export function portPoint(pos, key, side) {
   const cx = pos.x + pos.w / 2;
   const cy = pos.y + pos.h / 2;
   const inset = 1 * grow * S.K;
+  /*
+   * side：'left'/'right' 显式取边；'s' 源端（默认右缘）、't' 目标端（默认左缘）。
+   * 圆心端口永远在右侧（圆心→首列）。
+   */
+  const wantRight = side === 'right' || side === 's';
   // 形状边缘：irregular 的右缘是一条斜线，端口贴斜线（取卡片中线高度）而不是矩形右边
   const hh = pos.h * grow;
-  const edge = nodeEdgeX(pos.shape || 'pill', w, hh, hh / 2, side === 's' ? 'right' : 'left');
+  const edge = nodeEdgeX(pos.shape || 'pill', w, hh, hh / 2, wantRight ? 'right' : 'left');
   const x0 = cx - w / 2;
-  return [side === 's' ? x0 + edge - inset : x0 + edge + inset, cy];
+  return [wantRight ? x0 + edge - inset : x0 + edge + inset, cy];
 }
 
 /** 端口缓存：连线绘制时收集源/目标端口，节点绘制完后再画在最上层。 */
@@ -1081,21 +1149,26 @@ function endpointOf(key) {
  * 两个控制点的拉距之和不超过两端间距，避免交叉自交。
  */
 export function wireCtrl(x1, y1, x2, y2) {
-  const dx = x2 - x1;
   const K = S.K;
+  /*
+   * dir = 1 左→右 / -1 右→左：控制点始终向「对方」方向拉，
+   * 所以 rtl 时得到的是同一条 S 形曲线的水平镜像（默认 ltr 几何与旧版完全一致）。
+   */
+  const dir = x2 >= x1 ? 1 : -1;
+  const dx = Math.abs(x2 - x1);
   // 原实现参数（默认值必须还原旧版几何，不要改成 adx）
   const cd = Math.min(70 * K, Math.max(5 * K, dx * 0.35));
   // 端部直线长度：短、且不超过总跨度 1/4，列距很小时自动缩到 0
   const L = Math.max(0, Math.min(28 * K, dx * 0.12, dx / 4));
-  const xa = x1 + L;
-  const xb = x2 - L;
-  const c = Math.max(0, Math.min(cd, (xb - xa) / 2));
+  const xa = x1 + dir * L;
+  const xb = x2 - dir * L;
+  const gap = Math.max(0, (xb - xa) * dir);
+  const c = Math.max(0, Math.min(cd, gap / 2));
   // 「连线曲线」设置：两个控制点的拉距倍率（X）与纵向偏移倍率（Y），默认 1 / 0
   const m1 = Math.max(0, S.CTRL.wireCurveX1 != null ? S.CTRL.wireCurveX1 : 1);
   const m2 = Math.max(0, S.CTRL.wireCurveX2 != null ? S.CTRL.wireCurveX2 : 1);
   let c1 = c * m1;
   let c2 = c * m2;
-  const gap = Math.max(0, xb - xa);
   if (c1 + c2 > gap * 0.98 && c1 + c2 > 0) {
     const s = (gap * 0.98) / (c1 + c2);
     c1 *= s;
@@ -1111,9 +1184,9 @@ export function wireCtrl(x1, y1, x2, y2) {
     ay: y1,
     bx: xb,
     by: y2,
-    c1x: xa + c1,
+    c1x: xa + dir * c1,
     c1y: y1 + my1 * baseY,
-    c2x: xb - c2,
+    c2x: xb - dir * c2,
     c2y: y2 + my2 * baseY
   };
 }
@@ -1177,23 +1250,41 @@ export function wirePointAt(x1, y1, x2, y2, t) {
  *
  * 返回 null = 这条线不该画（端点缺失 / 隐藏列 / 淡到看不见）。
  */
+/**
+ * 连线的视觉端点（绘制 / 命中 / 端口共用）：
+ *   ltr：r.a（左列）作为源、r.b（右列）作为目标；源取右缘、目标取左缘。
+ *   rtl：r.b（右列）作为源、r.a（左列）作为目标；源取左缘、目标取右缘。
+ *   圆心连线（kind=core）永远 ltr：圆心→首列。
+ * 数据里的 relNext 方向不变，只有视觉方向反转。
+ */
+export function wireEnds(r) {
+  const rtl = wireRtl(r);
+  // 关系按「源 → 目标」存放：ltr 左→右，rtl 右→左；圆心永远 ltr
+  const srcKey = r.a;
+  const dstKey = r.b;
+  const a = endpointOf(srcKey);
+  const b = endpointOf(dstKey);
+  if (!a || !b) return null;
+  const [x1, y1] = portPoint(a, srcKey, rtl ? 'left' : 'right');
+  const [x2, y2] = portPoint(b, dstKey, rtl ? 'right' : 'left');
+  return { rtl, srcKey, dstKey, a, b, x1, y1, x2, y2 };
+}
+
 export function wirePaintModel(r) {
   if (!S.OPTIONS.showWires || !S.CTRL.wireVisible) return null;
-  const a = endpointOf(r.a);
-  const b = endpointOf(r.b);
-  if (!a || !b) return null;
+  const ends = wireEnds(r);
+  if (!ends) return null;
+  const { a, b, srcKey, dstKey, x1, y1, x2, y2 } = ends;
   // 高亮哪些边由 interaction 按「相邻 / 全关联」模式算好（S.activeRels）
   const direct = S.hasSelection && S.activeRels.has(r.a + '>' + r.b);
   // 搜索「只亮匹配」模式：所有连线一并降透明度
   const searchDim = S.CTRL.searchHighlight === 'focus' && S.hitKeys.size > 0;
   const dim = searchDim || (S.hasSelection && !direct);
-  // 动态配色 = 当前列主题色；圆心连线用核心蓝
-  const themeColor = r.kind === 'core' ? S.THEME.wire.core : columnAt(S.THEME, relColumn(r)).dot;
+  // 动态配色 = 视觉源端所在列主题色；圆心连线用核心蓝
+  const themeColor = r.kind === 'core' ? S.THEME.wire.core : nodeThemeColor(srcKey);
   const stroke = S.CTRL.wireColor === 'dynamic'
     ? col(themeColor, dim ? 0.1 : 1)
     : col(direct ? S.THEME.wire.direct : S.THEME.wire.base, dim ? 0.08 : 1);
-  const [x1, y1] = portPoint(a, r.a, 's');
-  const [x2, y2] = portPoint(b, r.b, 't');
   // 端点缓冲系数：连线 / 端口共用同一个值（卡片→线→端口 一起退场）
   const alpha = Math.min(1, a.fade) * Math.min(1, b.fade);
   if (alpha < 0.02) return null;
@@ -1228,7 +1319,7 @@ export function wirePaintModel(r) {
       width: Math.max(0.75, (direct ? 2.2 : 1.2) * S.K)
     };
   }
-  return { r, a, b, x1, y1, x2, y2, ctrl, stroke, width, alpha, arrow, direct, dim, searchDim, themeColor };
+  return { r, a, b, srcKey, dstKey, x1, y1, x2, y2, ctrl, stroke, width, alpha, arrow, direct, dim, searchDim, themeColor };
 }
 
 /**
@@ -1346,7 +1437,7 @@ export function drawWires(now) {
     }
     const wm = wirePaintModel(r);
     if (!wm) return;
-    const { a, b, stroke, width, alpha: wf, direct, dim, searchDim, themeColor } = wm;
+    const { a, b, srcKey, dstKey, stroke, width, alpha: wf, direct, dim, searchDim, themeColor } = wm;
     // 世界坐标 → 局部绘制坐标（见函数开头的 float32 精度说明）
     const x1 = wm.x1 - LOX;
     const y1 = wm.y1 - LOY;
@@ -1367,10 +1458,10 @@ export function drawWires(now) {
     const ea = Math.min(1, a.fade);
     const eb = Math.min(1, b.fade);
     // 端口透明度 = 原有高亮/淡化规则 × 缓冲系数（不再是满亮 1）
-    const srcA = (r.a === S.hoveredKey ? 1 : nodeA(r.a)) * ea;
-    const dstA = (r.b === S.hoveredKey ? 1 : nodeA(r.b)) * eb;
-    addPort(r.a, 's', x1, y1, nodeThemeColor(r.a), srcA);
-    addPort(r.b, 't', x2, y2, nodeThemeColor(r.b), dstA);
+    const srcA = (srcKey === S.hoveredKey ? 1 : nodeA(srcKey)) * ea;
+    const dstA = (dstKey === S.hoveredKey ? 1 : nodeA(dstKey)) * eb;
+    addPort(srcKey, 's', x1, y1, nodeThemeColor(srcKey), srcA);
+    addPort(dstKey, 't', x2, y2, nodeThemeColor(dstKey), dstA);
     const wfQ = qA(wf);
     traceWirePath(
       pathFor(lineBatches, stroke + '|' + width + '|' + wfQ, { stroke, width, alpha: wfQ }),
@@ -1527,14 +1618,7 @@ export function drawPorts() {
   const portReady = S.OPTIONS.showWires && S.OPTIONS.showWireCreate && S.CTRL.wireVisible;
   // 「端口显示 = 始终显示」：所有可见节点都画出进出口端口（有无连线都显示）
   if (portReady && !S.wireDrag && (S.CTRL.portDisplay || 'hover') === 'always') {
-    // 圆心区域隐藏时，首列节点左侧没有上游连线，左侧（目标）端口不再显示
-    const coreHidden = (S.CTRL.coreDisplay || 'both') === 'none';
-    let firstCol = -1;
-    if (coreHidden) {
-      for (let i = 0; i < COLS.length; i += 1) {
-        if (!S.hiddenCols.has(i)) { firstCol = i; break; }
-      }
-    }
+    // 源 / 目标端口由 wireCanStart / wireCanTarget 统一判断（方向、首末列、圆心显隐都包含）
     // 视口外节点的端口不画：全量展开时 posMap 包含全部节点，500 节点会逐帧画上千个
     // 看不见的端口圆点（每个两层圆），是缩放 / 平移卡顿的主要来源之一。
     const viewTop = toWorldY(0);
@@ -1568,14 +1652,15 @@ export function drawPorts() {
         (S.CTRL.searchHighlight === 'focus' && S.hitKeys.size > 0 && !S.hitKeys.has(key));
       const base = dimmed && key !== S.hoveredKey ? 0.15 : 1;
       const color = nodeThemeColor(key);
-      const mm = /^c(\d+)i\d+$/.exec(key);
-      const hideLeft = coreHidden && mm && +mm[1] === firstCol;
-      const tp = hideLeft ? null : portPoint(p, key, 't');
-      if (tp) addDot(tp[0] - LOX, tp[1] - LOY, color, 0.7 * base, 2.2 * S.K);
-      if (nextVisibleColOf(key) >= 0) {
-        const sp = portPoint(p, key, 's');
-        if (sp) addDot(sp[0] - LOX, sp[1] - LOY, color, 0.85 * base, 2.5 * S.K);
-      }
+      ['left', 'right'].forEach((edge) => {
+        const srcOk = wireCanStartEdge(key, edge);
+        const tgtOk = wireCanTargetEdge(key, edge);
+        if (!srcOk && !tgtOk) return;
+        const sp = portPoint(p, key, edge);
+        if (!sp) return;
+        addDot(sp[0] - LOX, sp[1] - LOY, color,
+          (srcOk ? 0.85 : 0.7) * base, (srcOk ? 2.5 : 2.2) * S.K);
+      });
     });
     fillB.forEach(b => { ctx.fillStyle = b.fill; ctx.fill(b.path); });
     ctx.lineWidth = Math.max(1, 1.1 * S.K);
@@ -1587,9 +1672,9 @@ export function drawPorts() {
   // 端口悬停：源端 / 被连接的目标端都要放大 + 脉冲；节点 hover 只提示源端
   if (portReady && !S.wireDrag) {
     const hoverPortKey = S.hoverPortKey;
-    const side = hoverPortKey ? (S.hoverPortSide || 's') : 's';
+    const side = hoverPortKey ? (S.hoverPortSide || 'right') : 'right';
     const key = hoverPortKey || S.hoveredKey;
-    const canShow = key && (side === 't' || nextVisibleColOf(key) >= 0);
+    const canShow = key && (wireCanStartEdge(key, side) || wireCanTargetEdge(key, side));
     const sp0 = canShow ? portPosOf(key, side) : null;
     const sp = sp0 ? [sp0[0] - LOX, sp0[1] - LOY] : null; // 局部绘制坐标
     if (sp) {
@@ -1612,13 +1697,14 @@ export function drawPorts() {
   }
   if (S.OPTIONS.showWires && S.OPTIONS.showWireCreate && S.wireDrag) {
     const d = S.wireDrag;
+    const targetSide = d.dir === 'rtl' ? 'right' : 'left';
     keysOfCol(d.targetCi).forEach(k => {
-      const p = portPosOf(k, 't');
+      const p = portPosOf(k, targetSide);
       if (!p) return;
       const hot = k === d.overKey;
       drawPortDot(p[0] - LOX, p[1] - LOY, hot ? 0x1d56c8 : nodeThemeColor(k), hot ? 1 : 0.85, (hot ? 4.8 : 3.4) * S.K);
     });
-    const src0 = portPosOf(d.fromKey, 's') || [d.sx, d.sy]; // 世界坐标
+    const src0 = portPosOf(d.fromKey, d.edge || 'right') || [d.sx, d.sy]; // 世界坐标
     const src = [src0[0] - LOX, src0[1] - LOY];
     const dcx = d.cx - LOX;
     const dcy = d.cy - LOY;

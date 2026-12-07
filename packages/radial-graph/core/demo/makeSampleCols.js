@@ -92,17 +92,27 @@ export function makeSampleCols() {
   }
   const resultRel = resources.map((_, i) => [i % RESULTS, (i + 2) % RESULTS]);
 
+  /*
+   * 反向关系（relPrev：右列 → 左列），仅在设置 wireDirection='both' 时显示；
+   * 与 relNext 同时存在，用来看双向连线效果。
+   */
+  const topicPrev = topics.map((_, i) => [i % level1.length]);
+  const entryPrev = entries.map((_, i) => [Math.floor(i / 2)]);
+  const resourcePrev = resources.map((_, i) => [i % entries.length]);
+  const resultPrev = results.map((_, i) => [i % RESOURCES, (i + 2) % RESOURCES]);
+
   const cols = [
     { id: 'level1', name: '分组', type: 'point', speed: 1, items: level1, coreLinks: [0, 1, 2, 3] },
-    { id: 'level2', name: '主题', type: 'task', speed: 1, items: topics, relNext: topicRel },
-    { id: 'level3', name: '事项', type: 'point', speed: 1, items: entries, relNext: entryRel },
-    { id: 'level4', name: '资源', type: 'path', speed: 1, items: resources, relNext: resourceRel },
-    { id: 'level5', name: '结果', type: 'task', speed: 1, items: results, relNext: resultRel }
+    { id: 'level2', name: '主题', type: 'task', speed: 1, items: topics, relNext: topicRel, relPrev: topicPrev },
+    { id: 'level3', name: '事项', type: 'point', speed: 1, items: entries, relNext: entryRel, relPrev: entryPrev },
+    { id: 'level4', name: '资源', type: 'path', speed: 1, items: resources, relNext: resourceRel, relPrev: resourcePrev },
+    { id: 'level5', name: '结果', type: 'task', speed: 1, items: results, relNext: resultRel, relPrev: resultPrev }
   ];
 
   let relations = cols[0].coreLinks.length;
-  for (let ci = 0; ci < cols.length - 1; ci += 1) {
+  for (let ci = 0; ci < cols.length; ci += 1) {
     (cols[ci].relNext || []).forEach((arr) => { relations += (arr || []).length; });
+    (cols[ci].relPrev || []).forEach((arr) => { relations += (arr || []).length; });
   }
   return { cols, counts: { relations } };
 }

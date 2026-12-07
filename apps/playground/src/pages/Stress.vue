@@ -25,6 +25,10 @@
             <span class="sf-knob" />
             <span class="sf-switch-text">生成连线 <em>节点之间自动生成关联</em></span>
           </div>
+          <div class="sf-switch" :class="{ on: keepSettings }" role="switch" :aria-checked="keepSettings ? 'true' : 'false'" @click="toggleKeepSettings">
+            <span class="sf-knob" />
+            <span class="sf-switch-text">保留设置 <em>重新生成后沿用设置面板里的配置</em></span>
+          </div>
           <label v-if="connect" class="sf-field">
             <span>连出上限</span>
             <input
@@ -61,14 +65,18 @@
     <div class="stress-body">
       <!-- 压测也要能验证「鸟瞰图 / 图例 / 搜索 / 设置 / 全屏 / 列头数量」这些界面功能 -->
       <radial-graph
-        v-if="graphData"
         :key="graphKey"
         ref="graph"
         class="stress-graph"
         :graph-data="graphData"
+        :loading="loading"
+        :loading-text="loadingText"
+        :loading-progress="loadPct"
         :ctrl-options="ctrl"
+        :runtime-config="keepSettings ? runtimeConfig : null"
+        :page-header-items="pageHeaderItems"
+        :page-footer-items="pageFooterItems"
         :native-drawer="false"
-        :show-header="false"
         :show-search="true"
         :show-fullscreen="true"
         :show-settings="true"
@@ -98,10 +106,6 @@
         @graph-ready="onGraphReady"
       />
 
-      <div v-if="loading" class="stress-mask">
-        <div class="stress-spinner" />
-        <div class="stress-loading-text">{{ loadingText }}</div>
-      </div>
     </div>
   </div>
 </template>
@@ -138,12 +142,18 @@ export default {
       // 默认 1:1 原始尺寸：这个缩放级别会画真实卡片（而不是 LOD 色块），并带连线
       viewMode: 'actual',
       connect: true,
+      /* 重新生成时是否沿用设置弹窗里的运行期配置（关闭 = 重挂后回到页面预设） */
+      keepSettings: true,
       /* LOD（卡片渲染阈值）在设置弹窗「卡片渲染阈值」里调，压测面板不再重复提供 */
       // 连出数上限：实际每个节点的连出数是**不均匀**的（多数 1–2 条，少量枢纽连到上限）
       fanout: 5,
       relCount: 0,
       loading: false,
       loadingText: '',
+      /* 引擎重挂前的运行期配置快照：保留设置弹窗里改过的布局 / 连线 / 主题等 */
+      runtimeConfig: null,
+      /* 数据生成阶段进度：null = 不确定（内置加载条来回走） */
+      loadPct: null,
       loadSeq: 0, // 生成序号：切规模 / 离开页面时作废旧的分帧生成
       pageAlive: true,
       genMs: 0,
@@ -160,6 +170,28 @@ export default {
     graphData() {
       void this.version; // 依赖 version：重新生成后返回新引用
       return stressStore.cols;
+    },
+    /*
+     * 页头 / 页尾总览条内容：压测页同样要能验证这两个界面功能。
+     * 数据在非响应式 store 里，用 version 触发重算；条目取可见列名 + 数量。
+     */
+    pageHeaderItems() {
+      void this.version;
+      const cols = (stressStore.cols && stressStore.cols.cols) || [];
+      return cols.map((c) => ({
+        label: c.name,
+        value: c.items.length,
+        unit: '个'
+      }));
+    },
+    pageFooterItems() {
+      void this.version;
+      const cols = (stressStore.cols && stressStore.cols.cols) || [];
+      const nodes = cols.reduce((sum, c) => sum + c.items.length, 0);
+      return [
+        { label: '节点合计', value: nodes, unit: '个' },
+        this.relCount ? { label: '连线合计', value: this.relCount, unit: '条' } : null
+      ].filter(Boolean);
     },
     /*
      * 引擎重挂 key：只跟 version。
@@ -186,6 +218,10 @@ export default {
         colTrackMode: 'none',
         bgMode: 'none',
         portDisplay: 'hover',
+        pageHeaderVisible: true,
+        pageFooterVisible: true,
+        // 与演示页一致：跟随图谱内容上下移动（随平移 / 缩放实时重绘）
+        pageBarVerticalMode: 'follow',
         // 固定高度也自动滚动（与演示页一致），顺便压测滚动 / 绘制性能
         contentSpeed: 1,
         wireColor: 'dynamic',
@@ -236,6 +272,11 @@ export default {
       this.connect = !this.connect;
       this.reload();
     },
+    /** 关闭「保留设置」时立刻丢弃已存快照，下一次重挂回到页面预设 */
+    toggleKeepSettings() {
+      this.keepSettings = !this.keepSettings;
+      if (!this.keepSettings) this.runtimeConfig = null;
+    },
     /** 连出上限支持直接输入：夹到 1–50 后重建 */
     onFanoutChange() {
       let v = parseInt(this.fanout, 10);
@@ -253,6 +294,7 @@ export default {
        */
       const n = this.n;
       this.loading = true;
+      this.loadPct = null;
       if (n >= 1000000) {
         if (!this.connect) this.loadingText = '正在生成 100 万节点（内存约 0.7GB，约 8 秒）…';
         else if (this.fanout > 1) this.loadingText = '正在生成 100 万节点 + 不均匀多点连线（内存约 2–3GB，约 15–25 秒）…';
@@ -273,8 +315,18 @@ export default {
         if (!built || seq !== this.loadSeq) return;
         stressStore.cols = built;
         stressStore.relations = built.counts.relations || 0;
+        this.loadPct = null;
+        /* 重挂会新建引擎、设置回到页面预设：「保留设置」开启时先存一份当前运行期配置，挂载时回灌 */
+        if (this.keepSettings && this.$refs.graph && this.$refs.graph.getRuntimeConfig) {
+          const runtime = this.$refs.graph.getRuntimeConfig();
+          if (runtime && runtime.ctrl) this.runtimeConfig = runtime;
+        }
         this.version += 1;
         this.$nextTick(() => {
+          /* ⚠️ 等新 key 的组件挂载完再收数据阶段：
+             否则重挂时 loading 已是 false，新实例会把它当成「宿主硬关闭」，
+             渐进式构建的渲染进度就不显示了。 */
+          this.loading = false;
           this.genMs = Math.round(performance.now() - t0);
           this.relCount = stressStore.relations;
         });
@@ -469,30 +521,4 @@ export default {
 .sf-primary:hover { filter: brightness(1.05); }
 .stress-body { position: relative; flex: 1; min-height: 0; }
 .stress-graph { position: absolute; inset: 0; }
-.stress-mask {
-  position: absolute;
-  inset: 0;
-  /* ⚠️ 必须高于 radialGraph 根节点的 z-index:1000（styles/base.css 的 :not(.is-embedded)），
-     否则遮罩一直画在图下面：构建期间看到的是「旧图消失 → 背景壁纸 → 新图」两次闪烁 */
-  z-index: 1100;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-  /* 不透明：构建 / 重挂期间画布上的旧图、空白不能透出来，
-     否则遮罩收起前会先看到「旧图消失 → 空白 → 新图」的闪烁 */
-  background: #eef5ff;
-  color: #3a6fe6;
-  font: 14px/1.6 "Microsoft YaHei", "PingFang SC", sans-serif;
-}
-.stress-spinner {
-  width: 34px;
-  height: 34px;
-  border: 3px solid rgba(58, 111, 230, .18);
-  border-top-color: #3a6fe6;
-  border-radius: 50%;
-  animation: stress-spin .8s linear infinite;
-}
-@keyframes stress-spin { to { transform: rotate(360deg); } }
 </style>

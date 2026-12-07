@@ -53,17 +53,28 @@ export function graphToSources(graphData, options) {
     });
 
     const nextCol = cols[ci + 1];
-    if (!nextCol) return;
-    const nextKey = nextCol.id != null ? String(nextCol.id) : 'c' + (ci + 1);
-    const relNext = Array.isArray(col.relNext) ? col.relNext : [];
-    relNext.forEach((targets, ii) => {
-      (Array.isArray(targets) ? targets : []).forEach(ti => {
-        const targetItem = nextCol.items && nextCol.items[ti];
-        if (!targetItem) return;
-        edges.push({ source: nodeIdOf(ci, ii), target: nodeIdOf(ci + 1, ti) });
+    if (nextCol) {
+      const relNext = Array.isArray(col.relNext) ? col.relNext : [];
+      relNext.forEach((targets, ii) => {
+        (Array.isArray(targets) ? targets : []).forEach(ti => {
+          const targetItem = nextCol.items && nextCol.items[ti];
+          if (!targetItem) return;
+          edges.push({ source: nodeIdOf(ci, ii), target: nodeIdOf(ci + 1, ti) });
+        });
       });
-    });
-    void nextKey;
+    }
+    /* 反向（右→左）：本列 relPrev 指向上一列；数据导出始终包含，视觉是否显示由 wireDirection 决定 */
+    const prevCol = cols[ci - 1];
+    if (prevCol) {
+      const relPrev = Array.isArray(col.relPrev) ? col.relPrev : [];
+      relPrev.forEach((targets, ii) => {
+        (Array.isArray(targets) ? targets : []).forEach(ti => {
+          const targetItem = prevCol.items && prevCol.items[ti];
+          if (!targetItem) return;
+          edges.push({ source: nodeIdOf(ci, ii), target: nodeIdOf(ci - 1, ti) });
+        });
+      });
+    }
   });
 
   return { columns: columns, nodes: nodes, edges: edges };
@@ -132,6 +143,7 @@ export function selectionToCols(cols, selection) {
     loop: entry.col.loop,
     items: [],
     relNext: [],
+    relPrev: [],
     coreLinks: []
   }));
 
@@ -140,6 +152,7 @@ export function selectionToCols(cols, selection) {
     entry.idxs.forEach((ii, i) => {
       outCols[k].items.push(entry.col.items ? entry.col.items[ii] : null);
       outCols[k].relNext.push([]);
+      outCols[k].relPrev.push([]);
       pos.set(nodeIdOf(entry.ci, ii), { ci: k, i: i });
     });
   });
@@ -163,6 +176,24 @@ export function selectionToCols(cols, selection) {
         if (!toSet.has(j)) return;
         const toPos = pos.get(nodeIdOf(to.ci, j));
         if (toPos) outCols[fromPos.ci].relNext[fromPos.i].push(toPos.i);
+      });
+    });
+    /* 反向：右列 relPrev 穿过未选中列接到左列选中节点 */
+    const fromSet = new Set(from.idxs);
+    to.idxs.forEach(ii => {
+      let cur = new Set([ii]);
+      for (let c = to.ci; c > from.ci && cur.size; c -= 1) {
+        const prev = (list[c] && list[c].relPrev) || [];
+        const nxt = new Set();
+        cur.forEach(idx => (prev[idx] || []).forEach(j => nxt.add(j)));
+        cur = nxt;
+      }
+      const toPos = pos.get(nodeIdOf(to.ci, ii));
+      if (!toPos) return;
+      cur.forEach(j => {
+        if (!fromSet.has(j)) return;
+        const fromPos = pos.get(nodeIdOf(from.ci, j));
+        if (fromPos) outCols[toPos.ci].relPrev[toPos.i].push(fromPos.i);
       });
     });
   }

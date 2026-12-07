@@ -2,6 +2,9 @@
   <radial-graph
     ref="graph"
     :graph-data="graphData"
+    :loading="loading"
+    :loading-text="loadingText"
+    :loading-progress="loadingProgress"
     :ctrl-options="ctrl"
     :core-title="variant === 'core' ? '示例中心' : ''"
     :native-drawer="true"
@@ -34,10 +37,11 @@
     :show-wires="true"
     :show-wire-create="true"
     :show-wire-delete="true"
-    :export-variant="'classic'"
+    export-variant="simple"
     :page-header-items="pageHeaderItems"
     :page-footer-items="pageFooterItems"
     export-name="演示图谱"
+    @graph-ready="onGraphReady"
   />
 </template>
 
@@ -57,7 +61,11 @@ export default {
   data() {
     const core = this.variant === 'core';
     return {
-      graphData: makeSampleCols(),
+      /* 演示「数据阶段 → 渲染阶段」的完整加载进度：先模拟接口，再把数据交给组件 */
+      graphData: null,
+      loading: true,
+      loadingText: '正在请求图谱数据…',
+      loadingProgress: 0,
       /* 同一套数据 / 配置，只由路由切换图谱模式；引擎只在挂载时读取 layoutMode，故路由切换需重新挂载（见 App.vue 的 key） */
       ctrl: {
         layoutMode: this.layoutMode,
@@ -87,13 +95,37 @@ export default {
   },
   computed: {
     pageHeaderItems() {
-      return this.graphData.cols.slice(0, 3).map((c) => ({ label: c.name, value: c.items.length, unit: '个' }));
+      const cols = (this.graphData && this.graphData.cols) || [];
+      return cols.slice(0, 3).map((c) => ({ label: c.name, value: c.items.length, unit: '个' }));
     },
     pageFooterItems() {
-      return this.graphData.cols.slice(-2).map((c) => ({ label: c.name, value: c.items.length, unit: '个' }));
+      const cols = (this.graphData && this.graphData.cols) || [];
+      return cols.slice(-2).map((c) => ({ label: c.name, value: c.items.length, unit: '个' }));
+    }
+  },
+  created() {
+    // 模拟后端接口：进度 0→40，数据到手后 loading=false，渲染阶段由组件内置加载层接管
+    let p = 0;
+    this._fetchTimer = setInterval(() => {
+      p = Math.min(40, p + 8);
+      this.loadingProgress = p;
+      if (p < 40) return;
+      clearInterval(this._fetchTimer);
+      this._fetchTimer = null;
+      this.graphData = makeSampleCols();
+      this.loading = false;
+    }, 70);
+  },
+  beforeUnmount() {
+    if (this._fetchTimer) {
+      clearInterval(this._fetchTimer);
+      this._fetchTimer = null;
     }
   },
   methods: {
+    onGraphReady() {
+      this.loading = false;
+    },
     onNodeClick(meta) {
       // eslint-disable-next-line no-console
       console.log('[demo] node-click', meta && meta.item && meta.item.fullName);

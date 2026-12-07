@@ -22,13 +22,13 @@ export function keyOf(ci, ii) {
  * 邻接表值用普通数组：addRel 已按 a>b 去重，同一对邻居不会重复 push；
  * 消费方只做 forEach（见 interaction / forEachVisibleRelation），不需要 Set API。
  */
-function addRel(a, b, kind) {
+function addRel(a, b, kind, dir) {
   if (!a || !b) return;
   const k = a + '>' + b;
   if (S.removedRels && S.removedRels.has(k)) return; // 手动取消的关联不再重建
   if (S.relMap && S.relMap.get(k)) return;
   // id = 构建顺序（唯一、稳定）：逐帧去重 / 抽样用数字 Set，比每次拼 'a>b' 字符串快得多
-  const rel = { a, b, kind, id: S.relations.length };
+  const rel = { a, b, kind, dir: dir || 'ltr', id: S.relations.length };
   S.relations.push(rel);
   if (S.relMap) S.relMap.set(k, rel); // a>b 正向索引，供「只遍历可见连线」用
   let na = S.adjacency.get(a);
@@ -127,10 +127,23 @@ export function remapColumnOrder(ci, from, to) {
     for (let k = 0; k < n; k++) if (!next[k]) next[k] = [];
     c.relNext = next;
   }
+  // 1b) 本列 relPrev（右→左）：行重排
+  if (Array.isArray(c.relPrev)) {
+    const n = c.relPrev.length;
+    const prevRows = new Array(n);
+    for (let k = 0; k < n; k++) prevRows[perm(k)] = c.relPrev[k];
+    for (let k = 0; k < n; k++) if (!prevRows[k]) prevRows[k] = [];
+    c.relPrev = prevRows;
+  }
   // 2) 上一列 relNext：值重排（指向本列的下标）
   const prev = COLS[ci - 1];
   if (prev && Array.isArray(prev.relNext)) {
     prev.relNext = prev.relNext.map((arr) => (Array.isArray(arr) ? arr.map(perm) : arr));
+  }
+  // 2b) 下一列 relPrev：值重排（指向本列的下标）
+  const nextCol = COLS[ci + 1];
+  if (nextCol && Array.isArray(nextCol.relPrev)) {
+    nextCol.relPrev = nextCol.relPrev.map((arr) => (Array.isArray(arr) ? arr.map(perm) : arr));
   }
   // 3) 首列 coreLinks：值重排
   if (ci === 0 && Array.isArray(COLS[0].coreLinks)) {
@@ -164,6 +177,7 @@ export function beginRelationsBuild() {
 
 /** 构建一对相邻可见列之间的全部关系。 */
 export function buildRelationsGap(from, to) {
+  buildRelationsGapPrev(from, to);
   const next = COLS[from].relNext || [];
   if (to === from + 1) {
     // 常见路径（没有隐藏列）：直接展开 relNext，不经过 reachSet。
@@ -181,14 +195,54 @@ export function buildRelationsGap(from, to) {
   }
 }
 
+/** 反向（右→左）：右列 relPrev 指向左列；只在 wireDirection='both' 时建。 */
+function buildRelationsGapPrev(from, to) {
+  if (S.CTRL.wireDirection !== 'both') return;
+  const prev = (COLS[to] && COLS[to].relPrev) || [];
+  if (!prev.length) return;
+  if (to === from + 1) {
+    for (let i = 0; i < prev.length; i += 1) {
+      const src = prev[i];
+      if (!src || !src.length) continue;
+      const a = keyOf(to, i);
+      for (let k = 0; k < src.length; k += 1) addRel(a, keyOf(from, src[k]), 'normal', 'rtl');
+    }
+    return;
+  }
+  for (let i = 0; i < prev.length; i += 1) {
+    reachPrevSet(to, i, from).forEach(j => addRel(keyOf(to, i), keyOf(from, j), 'normal', 'rtl'));
+  }
+}
+
+/** 从右列 ci 的节点 i 出发，沿 relPrev 逐列推到 toCi（向左），返回左列节点下标集合。 */
+function reachPrevSet(ci, i, toCi) {
+  let cur = new Set([i]);
+  for (let c = ci; c > toCi && cur.size; c -= 1) {
+    const prev = (COLS[c] && COLS[c].relPrev) || [];
+    const nxt = new Set();
+    cur.forEach(idx => (prev[idx] || []).forEach(j => nxt.add(j)));
+    cur = nxt;
+  }
+  return cur;
+}
+
 /** 收尾：手动拖拽新增的关联（addRel 内部会跳过已取消的 key 并去重）。 */
 export function finishRelationsBuild() {
-  // 只保留「源 → 下一级可见列」的关联：中间列重新显示后，跨级的手动关联不再生效
+  // 只保留「源 → 目标」在同一对相邻可见列上的手动关联（ltr / rtl 各按自己的方向校验）
   (S.extraRels || []).forEach(e => {
     if (!e || !e.a || !e.b) return;
-    const m = /^c(\d+)i\d+$/.exec(e.b);
-    if (!m || +m[1] !== nextVisibleColOfKey(e.a)) return;
-    addRel(e.a, e.b, e.kind || 'normal');
+    const dir = e.dir || 'ltr';
+    const ma = /^c([0-9]+)i[0-9]+$/.exec(e.a);
+    const mb = /^c([0-9]+)i[0-9]+$/.exec(e.b);
+    if (!ma || !mb) return;
+    if (dir === 'rtl') {
+      // e.a 是右列节点、e.b 是左列节点：左列的下一可见列应当就是 e.a 所在列
+      if (+ma[1] !== nextVisibleColOfKey(e.b)) return;
+      addRel(e.a, e.b, e.kind || 'normal', 'rtl');
+      return;
+    }
+    if (+mb[1] !== nextVisibleColOfKey(e.a)) return;
+    addRel(e.a, e.b, e.kind || 'normal', 'ltr');
   });
 }
 
@@ -196,7 +250,7 @@ export function buildRelations() {
   const vis = beginRelationsBuild();
   if (!vis) return;
   for (let k = 0; k < vis.length - 1; k++) {
-    buildRelationsGap(vis[k], vis[k + 1]);
+    buildRelationsGap(vis[k], vis[k + 1]); // 内部已同时构建 relNext / relPrev
   }
   finishRelationsBuild();
 }

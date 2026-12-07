@@ -197,6 +197,19 @@ export const DISPLAY_TEXTS = {
     auto: '自动'
   },
 
+  /* 图谱加载进度条（数据阶段 + 渲染阶段；设置面板可覆盖，空 = 用这里） */
+  loading: {
+    title: '正在加载图谱',
+    data: '正在获取图谱数据…',
+    prepare: '正在准备渲染…',
+    relations: '正在构建关联…',
+    layout: '正在排布节点…',
+    render: '正在渲染图谱…',
+    nodes: '正在渲染节点（{done}/{total}）…',
+    textures: '正在准备首屏…',
+    done: '加载完成'
+  },
+
   /* 设置：节点宽度（每列独立一行，列数随数据动态变化） */
   nodeWidth: {
     caption: '节点宽度',
@@ -249,9 +262,10 @@ export const DISPLAY_TEXTS = {
   wireCreate: {
     added: '已添加关联',
     exists: '该关联已存在',
-    crossLevel: '只能连接到下一级节点',
+    crossLevel: '只能连接到相邻列节点',
     self: '不能连接到自身',
-    noNext: '当前列没有可连接的下一级'
+    noNext: '当前列没有可连接的下一级',
+    noPrev: '当前列没有可连接的上一级'
   },
 
   /* 搜索面板 */

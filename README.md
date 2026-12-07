@@ -1,6 +1,6 @@
-# graph-vue3
+# graph-vue2
 
-radialGraph（Canvas 关系图谱）独立仓库 · **Vue 3**。本仓库本身是 **pnpm workspace（单仓库多项目）**：
+radialGraph（Canvas 关系图谱）独立仓库 · **Vue 2**。本仓库本身是 **pnpm workspace（单仓库多项目）**：
 
 **一个文件夹 = 一种图谱**：
 
@@ -12,7 +12,7 @@ packages/
   （以后新增图谱就新建一个文件夹，如 packages/three-graph/{core,view}）
   shared/          @graph/shared            跨图谱通用小工具：资源路径 / 全屏 / toast / 主线程让出
 apps/
-  playground/      Vite 5 + Vue 3.5 + vue-router 4：demo + 10万/100万压测
+  playground/      Vite 5 + Vue 2.7.16 + vue-router 3：demo + 10万/100万压测
 ```
 
 包内分层：`view → core → @graph/shared`；图谱之间的 `core` 互不依赖，
@@ -27,7 +27,7 @@ apps/
 
 ```bash
 pnpm install
-pnpm dev          # http://localhost:5174
+pnpm dev          # http://localhost:5173
 pnpm build:lib    # 只打图谱包 → packages/radial-graph/dist
 pnpm build:demo   # 只构建 demo → apps/playground/dist
 pnpm build        # 先打图谱包、再构建 demo（pnpm -r，按依赖顺序）
@@ -56,6 +56,12 @@ pnpm preview
 `@graph/radial-graph/core` → `packages/radial-graph/core`，
 `@graph/radial-graph` → `packages/radial-graph/view`，
 `@graph/shared` → `packages/shared/src`。workspace 包直接消费源码，改代码不用先 build。
+
+## 加载进度条
+
+内置加载层同时覆盖「对接后端接口获取数据」（0–40%）与「渲染图谱」（40–100%）；默认 auto（渐进式构建或节点数超过阈值才显示），设置弹窗「加载」页签可切换 always / off、进度条 / 环形、阈值与文案。props `loading / loadingText / loadingTitle / loadingProgress` 与事件 `loading-start / loading-progress / loading-end` 详见 **[docs/LOADING.md](docs/LOADING.md)**。
+
+设置弹窗已改为分类页签：布局 / 节点列头 / 连线 / 轨道动车 / 圆心页头 / 界面 / 主题 / 导出 / 加载。其中「界面 / 主题 / 导出 / 圆心 / 加载」页签可直接运行期预览 props；props=false 视为硬上限，面板内锁定并显示原因。
 
 ## 导出方案参考
 
@@ -110,11 +116,12 @@ import { startEngine, makeSampleCols } from '@graph/radial-graph/core';
 | `selection-change` | 多选 / 单选 / 列头全选 | `{ ci, keys }` |
 | `column-action` | 列头 / 空列「新增 · 导入 · 导出」 | `{ action, ci, column }`，页面打开自定义窗口 |
 | `column-visibility` | 列显示 / 隐藏 | |
-| `wire-create` / `wire-delete` | 连线创建 / 删除 | |
+| `wire-create` / `wire-delete` | 连线创建 / 删除 | `wire-create` 含 `direction`（ltr 写 relNext / rtl 写 relPrev）；`wire-delete` 也带 direction |
 | `import-request` | 右下角「导入」 | 监听后不再弹默认文件选择器，页面开自定义导入窗口 |
 | `export-request` | 右下角「导出」 | 监听后不再打开内置导出弹窗 |
 | `graph-import` | 默认导入解析完成 | `{ cols }` |
 | `export-success` / `export-error` / `export-cancelled` | 内置导出结果 | |
+| `loading-start` / `loading-progress` / `loading-end` | 加载层显示 / 进度 / 收起 | `loading-progress` 按整数百分比去重，含 phase / detail |
 | `view-change` / `graph-ready` | 视图变化 / 引擎就绪 | |
 
 ## graphData 契约
@@ -161,23 +168,25 @@ import { startEngine, makeSampleCols } from '@graph/radial-graph/core';
 
 **连线规则**
 
-连线只有两种，都按数组下标定义、方向左→右：
+连线数据都按数组下标定义：`relNext` 表示左→右，`relPrev` 表示右→左；`ctrlOptions.wireDirection` 控制允许哪些方向：
 
 | 规则 | 说明 |
 | --- | --- |
 | 圆心 → 首列 | `cols[0].coreLinks`：圆心连到首列哪些节点 |
-| 列 → 下一列 | `cols[ci].relNext`：`relNext[i]` = 本列第 i 个节点连到下一列的下标数组 |
-| 相邻列 | 只连 `ci+1`，不跨列、不反向；一对多 / 多对一都支持 |
+| 列 → 下一列（左→右） | `cols[ci].relNext`：`relNext[i]` = 本列第 i 个节点连到下一列的下标数组 |
+| 列 → 上一列（右→左） | `cols[ci].relPrev`：`relPrev[i]` = 本列第 i 个节点连到上一列的下标数组；仅在 `wireDirection='both'` 时渲染/建连 |
+| 相邻列 | relNext 连 `ci+1`、relPrev 连 `ci-1`，不跨列；一对多 / 多对一都支持 |
 | 去重 | 重复关系自动去重 |
 | 缺省 | 字段缺省或空数组 = 无连线 |
 | 隐藏列穿透 | 图例隐藏中间列后，两端自动直连，不会断线 |
+| 方向配置 | `ctrlOptions.wireDirection`：`ltr` 仅左→右（默认）/ `both` 同时允许左→右 + 右→左；圆心→首列始终左→右 |
 | 节点 key | `c{列号}i{行号}`，圆心固定 `core:0`（事件 / 导出同格式） |
 | 换序同步 | 列内拖拽换序后，组件自动重排 `relNext` 行/值与 `coreLinks`，并重建连线 |
 
 **运行时增删**
 
-- 端口拖拽新建：只能连「下一个可见列」的节点/端口，同列 / 跨列 / 反向 / 自连会提示；
-  成功后进入内存 `extraRels` 并抛 `wire-create({ fromKey, toKey, fromCi, toCi })`；
+- 端口拖拽新建：`ltr` 模式下从右缘拖向下一列（写 `relNext`）；`both` 模式下还可从左缘拖向上一列（写 `relPrev`）。同列 / 跨列 / 自连会提示；
+  成功后进入内存 `extraRels` 并抛 `wire-create({ fromKey, toKey, fromCi, toCi, direction })`；
 - 连线中点红 ✕ 删除：记录到内存 `removedRels`（本会话不再画），抛
   `wire-delete({ aKey, bKey, fromCi, toCi, kind })`（`kind: 'core' | 'normal'`）；
 - 这两个修改只在当前会话生效；页面在事件里调后端保存，成功后重新下发 `graph-data`

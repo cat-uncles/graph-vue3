@@ -188,6 +188,7 @@ exportJson({ graphData, filename: '图谱.json' });
 
 - 图片导出取的是**画布当前状态**（按如图）或渲染出的快照；隐藏列 / 筛选在「按如图」下直接生效。
 - 「按选择」导出会裁剪子图，连线通过 `reconnectToVisible` 重接，避免出现悬空端点。
+- 图片 / 矢量导出沿用引擎当前的 `wireDirection`：`both` 模式下 relNext（左→右）与 relPrev（右→左）同时出图；数据类格式（Excel / Word / JSON 等）导出包含 `relNext` + `relPrev` 两套关系。
 - Word / XMind / Excel 依赖 jszip，首次导出会有一次懒加载延迟（之后命中缓存）。
 - 大图 PNG 建议用较低倍率 + 分页，避免单张过大。
 - 导出文件名不要含系统非法字符；`export-name` 只是前缀，实际扩展名按格式自动追加。

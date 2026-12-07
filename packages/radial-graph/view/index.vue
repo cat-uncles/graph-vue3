@@ -5,16 +5,16 @@
     <slot name="topbar" />
     <main class="layout">
       <graph-stage
-        :show-search="showSearch"
-        :show-fullscreen="showFullscreen"
-        :show-settings="showSettings"
-        :show-legend="showLegend"
-        :show-column-filter="showColumnFilter"
-        :show-bird-view="showBirdView"
-        :show-zoom-control="showZoomControl"
-        :show-export="showExport && canEdit"
-        :export-pos="exportPos"
-        :show-import="showImport && canEdit"
+        :show-search="stageOptions.search"
+        :show-fullscreen="stageOptions.fullscreen"
+        :show-settings="stageOptions.settings"
+        :show-legend="stageOptions.legend"
+        :show-column-filter="stageOptions.columnFilter"
+        :show-bird-view="stageOptions.bird"
+        :show-zoom-control="stageOptions.zoom"
+        :show-export="stageOptions.export && canEdit"
+        :export-pos="eff('exportPos')"
+        :show-import="stageOptions.import && canEdit"
         :search-placeholder="searchPlaceholder"
         @open-export="openExport"
       >
@@ -22,33 +22,44 @@
              条目数据通过 ctrl 选项传入引擎，这里不再渲染 DOM 浮层 -->
       </graph-stage>
     </main>
-    <!-- :presets 让设置弹窗的初始选中 / 数值跟页面传入的 ctrlOptions 一致 -->
-    <control-modal :show-settings="showSettings" :presets="ctrlOptions" />
+    <!-- :presets 让设置弹窗的初始选中 / 数值跟页面传入的 ctrlOptions 一致；
+         caps / effective / loading-config + 事件用于「界面 / 主题 / 导出 / 加载」页签的 props 运行期控制 -->
+    <control-modal
+      :show-settings="stageOptions.settings"
+      :presets="ctrlPresets"
+      :caps="propCaps"
+      :effective="settingsEffective"
+      :loading-config="loadingConfig"
+      @settings-change="onSettingsChange"
+      @settings-reset="onSettingsReset"
+      @loading-change="onLoadingChange"
+      @loading-preview="previewLoading"
+    />
     <!-- 导出弹窗：默认 lite（简约左右布局）；export-variant="classic" 切回 1:1 复刻版 -->
     <graph-export-dialog
-      v-if="exportVariant === 'classic'"
+      v-if="exportUi.variant === 'classic'"
       ref="exportDialog"
       v-model:visible="exportDialogVisible"
       :columns="exportColumns"
       :nodes="exportNodes"
       :fields="exportDialogFields"
-      :title="exportTitle"
-      :formats="exportFormats"
-      :png-scales="exportPngScales"
-      :svg-sizes="exportSvgSizes"
-      :default-png-scale="exportDefaultPngScale"
-      :default-svg-size="exportDefaultSvgSize"
-      :show-scale="exportShowScale"
-      :supports-picked="exportSupportsPicked"
-      :supports-live="exportSupportsLive"
-      :supports-batch="exportSupportsBatch"
+      :title="exportUi.title"
+      :formats="exportUi.formats"
+      :png-scales="exportUi.pngScales"
+      :svg-sizes="exportUi.svgSizes"
+      :default-png-scale="exportUi.defaultPngScale"
+      :default-svg-size="exportUi.defaultSvgSize"
+      :show-scale="exportUi.showScale"
+      :supports-picked="exportUi.supportsPicked"
+      :supports-live="exportUi.supportsLive"
+      :supports-batch="exportUi.supportsBatch"
       v-bind="exportFormatVisibility"
-      :show-search="exportShowSearch"
-      :show-columns="exportShowColumns"
-      :show-fields="exportShowFields"
-      :show-checkboxes="exportShowCheckboxes"
+      :show-search="exportUi.showSearch"
+      :show-columns="exportUi.showColumns"
+      :show-fields="exportUi.showFields"
+      :show-checkboxes="exportUi.showCheckboxes"
       :filtering="activeExportFiltering"
-      :hint="exportHint"
+      :hint="exportUi.hint"
       :error-text="exportError"
       @confirm="onExportConfirm"
     />
@@ -59,22 +70,22 @@
       :columns="exportColumns"
       :nodes="exportNodes"
       :fields="exportDialogFields"
-      :title="exportTitle"
-      :formats="exportFormats"
-      :png-scales="exportPngScales"
-      :svg-sizes="exportSvgSizes"
-      :default-png-scale="exportDefaultPngScale"
-      :default-svg-size="exportDefaultSvgSize"
-      :show-scale="exportShowScale"
-      :supports-picked="exportSupportsPicked"
-      :supports-live="exportSupportsLive"
-      :supports-batch="exportSupportsBatch"
+      :title="exportUi.title"
+      :formats="exportUi.formats"
+      :png-scales="exportUi.pngScales"
+      :svg-sizes="exportUi.svgSizes"
+      :default-png-scale="exportUi.defaultPngScale"
+      :default-svg-size="exportUi.defaultSvgSize"
+      :show-scale="exportUi.showScale"
+      :supports-picked="exportUi.supportsPicked"
+      :supports-live="exportUi.supportsLive"
+      :supports-batch="exportUi.supportsBatch"
       v-bind="exportFormatVisibility"
-      :show-search="exportShowSearch"
-      :show-columns="exportShowColumns"
-      :show-fields="exportShowFields"
-      :show-checkboxes="exportShowCheckboxes"
-      :column-only="exportColumnOnly"
+      :show-search="exportUi.showSearch"
+      :show-columns="exportUi.showColumns"
+      :show-fields="exportUi.showFields"
+      :show-checkboxes="exportUi.showCheckboxes"
+      :column-only="exportUi.columnOnly"
       :error-text="exportError"
       @confirm="onExportConfirm"
     />
@@ -87,6 +98,17 @@
     <!-- 组件内置右侧详情卡片：页面未监听 node-info 时「详情」打开它 -->
     <div id="rgDrawer" class="drawer" />
     <div id="toast">引擎初始化中…</div>
+    <!-- 加载进度层：数据阶段（宿主 loading）+ 渲染阶段（引擎构建进度）共用 -->
+    <graph-loading-overlay
+      :visible="overlayState.visible"
+      :title="overlayState.title"
+      :text="overlayState.text"
+      :percent="overlayState.percent"
+      :mode="overlayState.mode"
+      :done="overlayState.done"
+      :done-text="overlayState.doneText"
+      :preview="overlayState.preview"
+    />
   </div>
 </template>
 
@@ -139,7 +161,8 @@
  *   export-request({ source })
  *   右下角「导出」按钮点击。页面监听时**不再打开内置导出弹窗**，由页面打开自定义导出窗口。
  *   import-request({ source })
- *   右下角「导入」按钮点击。页面监听时**不再弹默认文件选择器**，由页面打开自定义导入窗口。
+ *   右下角「导入」按钮点击。页面监听时**不再弹默认文件选择器**，由页面打开自定义导入窗口
+ *   （导入完成后把解析好的 cols 通过 graphData 或 ref 更新即可；解析工具见 core/export 适配器）。
  *   graph-import({ cols }) / export-success / export-error / export-cancelled / graph-ready / view-change …
  *
  * 节点交互（对应需求表）：
@@ -153,6 +176,7 @@
  */
 import GraphStage from './components/GraphStage.vue';
 import ControlModal from './components/ControlModal.vue';
+import GraphLoadingOverlay from './components/GraphLoadingOverlay.vue';
 import NodeAddModal from './components/NodeAddModal.vue';
 import GraphExportDialog from './export/GraphExportDialog.vue';
 import GraphExportSimpleDialog from './export/GraphExportSimpleDialog.vue';
@@ -186,6 +210,7 @@ import { svgToPngStream, pngScaleCap } from '@graph/radial-graph/core/export/lib
 import { downloadBlob, downloadText } from '@graph/radial-graph/core/export/lib/download.js';
 import { startEngine } from '@graph/radial-graph/core/engine';
 import { DISPLAY_TEXTS } from '@graph/radial-graph/core/config/displayTexts';
+import { DEFAULT_CTRL } from '@graph/radial-graph/core/ctrl';
 
 /** 内置详情卡片：按节点类型找 /detail/<type>/<id>（优先看 raw 字段，其次看列 id） */
 function detailTypeOf(meta) {
@@ -471,6 +496,7 @@ function extractChainCols(cols, target) {
       loop: col.loop,
       items: idxs.map(i => col.items[i]),
       relNext: idxs.map(() => []),
+      relPrev: idxs.map(() => []),
       coreLinks: []
     };
   });
@@ -485,6 +511,22 @@ function extractChainCols(cols, target) {
         if (!keep[ci + 1].has(j)) return;
         const toPos = posMap.get(posKey(ci + 1, j));
         if (toPos) outCols[ci].relNext[fromPos.i].push(toPos.i);
+      });
+    }
+  });
+
+  /* 反向（右→左）：只保留两端都在链路里的 relPrev 边，不扩大链路范围 */
+  cols.forEach((col, ci) => {
+    if (ci <= 0) return;
+    const prev = (col && col.relPrev) || [];
+    for (let i = 0; i < ((col && col.items) || []).length; i += 1) {
+      if (!keep[ci].has(i)) continue;
+      const toPos = posMap.get(posKey(ci, i));
+      if (!toPos) continue;
+      (prev[i] || []).forEach(j => {
+        if (!keep[ci - 1].has(j)) return;
+        const fromPos = posMap.get(posKey(ci - 1, j));
+        if (fromPos) outCols[ci].relPrev[toPos.i].push(fromPos.i);
       });
     }
   });
@@ -557,6 +599,7 @@ export default {
   components: {
     GraphStage,
     ControlModal,
+    GraphLoadingOverlay,
     NodeAddModal,
     GraphExportDialog,
     GraphExportSimpleDialog
@@ -625,6 +668,15 @@ export default {
     ctrlOptions: {
       type: Object,
       default: () => ({})
+    },
+    /**
+     * 运行期配置快照（形态同 getRuntimeConfig() 返回值），用于宿主重挂组件时保留设置：
+     *   { ctrl: {...S.CTRL}, settings: {...运行期 props 覆盖}, loading: {...加载层覆盖} }
+     * 常规页面不用传；压测页等会按 key 重挂引擎的场景在重挂前取 getRuntimeConfig() 再回传。
+     */
+    runtimeConfig: {
+      type: Object,
+      default: null
     },
     /** 是否显示「全屏」按钮 */
     showFullscreen: {
@@ -912,27 +964,57 @@ export default {
     showImport: {
       type: Boolean,
       default: false
+    },
+    /* ---------- 加载进度层（数据阶段 + 渲染阶段） ---------- */
+    /**
+     * 加载层宿主接管：
+     *   null  = 组件按 ctrlOptions.loadingMode 自动决定（默认）；
+     *   true  = 显示数据阶段（接口请求中），渲染阶段由引擎进度自动接续；
+     *   false = 挂载时即强制关闭内置加载层（并锁定设置「加载」页签）；
+     *           若由 true 变为 false 表示「数据已到手」，渲染阶段仍会继续展示。
+     */
+    loading: {
+      type: Boolean,
+      default: null
+    },
+    /** 数据阶段文案（空 = loadingDataText / 内置文案） */
+    loadingText: {
+      type: String,
+      default: ''
+    },
+    /** 加载层标题覆盖（空 = loadingTitle / 内置文案） */
+    loadingTitle: {
+      type: String,
+      default: ''
+    },
+    /** 数据阶段进度 0–100；null = 不确定进度（进度条来回走） */
+    loadingProgress: {
+      type: Number,
+      default: null
     }
   },
   data() {
+    // 运行期配置快照（宿主重挂组件时回灌）：ctrl 叠加在页面预设之上，设置 / 加载层覆盖原样恢复
+    const runtime = this.runtimeConfig || {};
+    const preset = Object.assign({}, this.ctrlOptions || {}, runtime.ctrl || {});
     return {
       engine: null,
       /** 引擎未启动前缓存的待恢复视图（setView 调用早于 start 时使用） */
       pendingView: null,
       /** 内置详情卡片当前节点 key：详情接口回来后据此判断用户是否已切换节点 */
       nativeDrawerKey: '',
-      /** 页头 / 页尾总览条显隐 + 尺寸（设置面板驱动；启动时按 ctrlOptions 预置，避免闪一下） */
+      /** 页头 / 页尾总览条显隐 + 尺寸（设置面板驱动；启动时按 ctrlOptions + 运行期快照预置，避免闪一下） */
       pageBars: {
-        header: !!(this.ctrlOptions && this.ctrlOptions.pageHeaderVisible),
-        footer: !!(this.ctrlOptions && this.ctrlOptions.pageFooterVisible),
+        header: !!preset.pageHeaderVisible,
+        footer: !!preset.pageFooterVisible,
         /** 位置：follow 跟随图谱（默认，随平移缩放移动）/ edge 固定画布上下边缘 */
-        vertical: this.ctrlOptions && this.ctrlOptions.pageBarVerticalMode === 'edge' ? 'edge' : 'follow',
-        widthMode: (this.ctrlOptions && this.ctrlOptions.pageBarWidthMode) || 'cols',
-        width: +(this.ctrlOptions && this.ctrlOptions.pageBarWidth) || 1200,
-        heightMode: (this.ctrlOptions && this.ctrlOptions.pageBarHeightMode) || 'auto',
-        height: +(this.ctrlOptions && this.ctrlOptions.pageBarHeight) || 40,
-        align: (this.ctrlOptions && this.ctrlOptions.pageBarAlign) || 'center',
-        offset: +(this.ctrlOptions && this.ctrlOptions.pageBarOffset) || 0
+        vertical: preset.pageBarVerticalMode === 'edge' ? 'edge' : 'follow',
+        widthMode: preset.pageBarWidthMode || 'cols',
+        width: +preset.pageBarWidth || 1200,
+        heightMode: preset.pageBarHeightMode || 'auto',
+        height: +preset.pageBarHeight || 40,
+        align: preset.pageBarAlign || 'center',
+        offset: +preset.pageBarOffset || 0
       },
       /** 「跟随列宽」用的实时列带（引擎每帧关键变化时回调；CSS px，相对画布左缘） */
       pageBarBand: null,
@@ -952,10 +1034,41 @@ export default {
       /** 最近一次导出失败的原因（显示在弹窗底栏） */
       exportError: '',
       /** 防重复触发：导出进行中 */
-      exporting: false
+      exporting: false,
+
+      /* ---------- 加载进度层 ---------- */
+      /** 引擎构建进度（onBuildProgress）：active 期间加载层可见（含完成态停留） */
+      build: { active: false, percent: 0, phase: '', detail: null, done: false, dataPhaseSeen: false },
+      /** 手动加载层（showLoading / setLoadingProgress / hideLoading / 设置面板预览） */
+      manualLoading: { on: false, title: '', text: '', percent: null, preview: false, done: false },
+      /** 视口内是否出现过宿主 loading=true（用于区分「初始 false 硬关闭」与「数据到手 false」） */
+      hostLoadingSeen: false,
+      /** 启动延后中（先画加载层再同步构建） */
+      starting: false,
+      /** 最近的加载层展示开始时间 / 收尾定时器 */
+      loadingShownAt: 0,
+      loadingDoneTimer: null,
+      /** 设置面板「加载」页签的预览计时器 */
+      loadingPreviewTimer: null,
+      loadingPreviewHoldTimer: null,
+      /** 构建中收到的数据刷新：收尾后应用最新一份 */
+      pendingGraphData: false,
+      /** 最近一次对外上报的整数百分比（去重） */
+      lastLoadingPercent: -1,
+
+      /* ---------- 设置面板运行期覆盖（会话级，永不写回 props / DEFAULT_CTRL） ---------- */
+      settingsOverrides: Object.assign({}, runtime.settings || {}),
+      loadingOverrides: Object.assign({}, runtime.loading || {})
     };
   },
   computed: {
+    /**
+     * 页面预设 ctrlOptions 叠加运行期快照：重挂时保留用户改过的引擎设置；
+     * 设置弹窗的初始选中 / 数值也以它为准（避免和引擎里的实际值不一致）。
+     */
+    ctrlPresets() {
+      return Object.assign({}, this.ctrlOptions || {}, (this.runtimeConfig && this.runtimeConfig.ctrl) || {});
+    },
     /** 页头总览条：设置打开且确有内容才渲染（隐藏时零占位） */
     showPageHeaderBar() {
       return !!(this.pageBars.header && this.pageHeaderItems && this.pageHeaderItems.length);
@@ -1059,24 +1172,24 @@ export default {
     /** 圆心文案参数：传给引擎 S.CORE（空串时引擎回落 DISPLAY_TEXTS） */
     coreOptions() {
       return {
-        title: this.coreTitle,
-        type: this.coreType,
-        desc: this.coreDesc,
-        logoSrc: this.coreLogo
+        title: this.eff('coreTitle'),
+        type: this.eff('coreType'),
+        desc: this.eff('coreDesc'),
+        logoSrc: this.eff('coreLogo')
       };
     },
     /** 换肤参数：传给引擎 resolveTheme（见 theme/index.js） */
     themeOptions() {
       return {
-        nodeSkin: this.nodeSkin,
-        headSkin: this.headSkin,
-        coreSkin: this.coreSkin,
-        trackSkin: this.trackSkin,
-        trainSkin: this.trainSkin,
-        pillSkin: this.pillSkin || this.nodeSkin,
-        palette: this.palette,
-        columnColors: this.columnColors,
-        wireColors: this.wireColors
+        nodeSkin: this.eff('nodeSkin'),
+        headSkin: this.eff('headSkin'),
+        coreSkin: this.eff('coreSkin'),
+        trackSkin: this.eff('trackSkin'),
+        trainSkin: this.eff('trainSkin'),
+        pillSkin: this.eff('pillSkin') || this.eff('nodeSkin'),
+        palette: this.eff('palette'),
+        columnColors: this.eff('columnColors'),
+        wireColors: this.eff('wireColors')
       };
     },
     /** 搜索框占位文案：按实际列头拼接（如「搜索二级学院 / 对标产业 / 合作企业」） */
@@ -1124,13 +1237,13 @@ export default {
     /** 传给两个导出弹窗的逐项格式开关 */
     exportFormatVisibility() {
       return {
-        showSvg: this.exportShowSvg,
-        showPng: this.exportShowPng,
-        showXlsx: this.exportShowXlsx,
-        showXmind: this.exportShowXmind,
-        showPdf: this.exportShowPdf,
-        showWord: this.exportShowWord,
-        showJson: this.exportShowJson
+        showSvg: this.eff('exportShowSvg'),
+        showPng: this.eff('exportShowPng'),
+        showXlsx: this.eff('exportShowXlsx'),
+        showXmind: this.eff('exportShowXmind'),
+        showPdf: this.eff('exportShowPdf'),
+        showWord: this.eff('exportShowWord'),
+        showJson: this.eff('exportShowJson')
       };
     },
     /** 登录态：游客只读，写入口一律不渲染（store.user.token 变化时自动重算） */
@@ -1140,31 +1253,297 @@ export default {
       }
       return this.editEnabled !== false;
     },
+
+    /* ---------- 运行期设置（props 为硬上限，settingsOverrides 只做会话级覆盖） ---------- */
+
+    /** 当前节点总数（auto 加载阈值用） */
+    nodeCount() {
+      const cols = (this.graphData && this.graphData.cols) || [];
+      return cols.reduce((sum, col) => sum + ((col && Array.isArray(col.items)) ? col.items.length : 0), 0);
+    },
+    /** 加载层配置：DEFAULT_CTRL ← ctrlOptions ← 设置面板 overrides；文案空则回落 DISPLAY_TEXTS */
+    loadingConfig() {
+      const base = DEFAULT_CTRL;
+      const preset = this.ctrlOptions || {};
+      const ov = this.loadingOverrides || {};
+      const pick = (key) => (ov[key] !== undefined ? ov[key] : (preset[key] !== undefined ? preset[key] : base[key]));
+      const texts = DISPLAY_TEXTS.loading;
+      const mode = pick('loadingMode');
+      return {
+        mode: mode === 'always' || mode === 'off' ? mode : 'auto',
+        style: pick('loadingStyle') === 'ring' ? 'ring' : 'bar',
+        threshold: Math.max(0, Number(pick('loadingThreshold')) || 0),
+        minMs: Math.max(0, Number(pick('loadingMinMs')) || 0),
+        title: pick('loadingTitle') || texts.title,
+        dataText: pick('loadingDataText') || texts.data,
+        renderText: pick('loadingRenderText') || texts.render,
+        renderOverride: pick('loadingRenderText') || '',
+        doneText: pick('loadingDoneText') || texts.done,
+        /* 设置面板输入框用：只显示「用户覆盖值」，空 = 用内置（placeholder 里展示内置文案） */
+        titleOverride: pick('loadingTitle') || '',
+        dataTextOverride: pick('loadingDataText') || '',
+        renderTextOverride: pick('loadingRenderText') || '',
+        doneTextOverride: pick('loadingDoneText') || ''
+      };
+    },
+    /** 挂载时 loading=false 且从未出现过 true：视为宿主强制关闭内置加载层 */
+    loadingHardOff() {
+      return this.loading === false && !this.hostLoadingSeen;
+    },
+    /** auto 模式：渐进式构建或节点数达到阈值 */
+    autoLoadingAllowed() {
+      if (this.loadingHardOff) return false;
+      const cfg = this.loadingConfig;
+      if (cfg.mode === 'off') return false;
+      if (cfg.mode === 'always') return true;
+      return !!(this.ctrlOptions && this.ctrlOptions.progressiveBuild) || this.nodeCount >= cfg.threshold;
+    },
+    /** 是否要把「渲染阶段」也接在加载层里：自动策略命中，或本次已有数据阶段（避免数据→渲染之间闪断） */
+    shouldShowBuildOverlay() {
+      return !this.loadingHardOff && (
+        this.autoLoadingAllowed
+        || this.loading === true
+        || this.loadingProgress != null
+        || this.build.dataPhaseSeen
+      );
+    },
+    /** 加载层最终展示状态（数据阶段 + 渲染阶段合成） */
+    overlayState() {
+      const cfg = this.loadingConfig;
+      const hostOn = this.loading === true;
+      const manualOn = this.manualLoading.on;
+      const buildOn = this.build.active;
+      const visible = !this.loadingHardOff && (hostOn || manualOn || buildOn);
+      let percent = null;
+      let text = '';
+      let done = false;
+      if (buildOn) {
+        if (this.build.done) {
+          percent = 100;
+          // 完成态只显示 doneText（模板下方单独一行），不再重复「正在渲染图谱」
+          text = '';
+          done = !hostOn && !manualOn;
+        } else {
+          const raw = Math.max(0, Math.min(100, Number(this.build.percent) || 0));
+          percent = this.build.dataPhaseSeen ? 40 + raw * 0.6 : raw;
+          text = this.renderPhaseText(cfg);
+        }
+      } else if (hostOn) {
+        text = this.loadingText || cfg.dataText;
+        percent = this.loadingProgress == null
+          ? null
+          : Math.max(0, Math.min(40, Number(this.loadingProgress) || 0));
+      } else if (manualOn) {
+        done = this.manualLoading.done === true;
+        text = done ? '' : (this.manualLoading.text || cfg.dataText);
+        percent = done ? 100 : this.manualLoading.percent;
+      }
+      return {
+        visible,
+        title: this.manualLoading.title || this.loadingTitle || cfg.title,
+        text,
+        percent,
+        mode: cfg.style,
+        done,
+        doneText: cfg.doneText,
+        /** 设置面板「预览」：加载层临时盖在设置弹窗（z-index 30）之上 */
+        preview: manualOn && this.manualLoading.preview === true
+      };
+    },
+    /** GraphStage 级显隐：props 硬上限 × 设置覆盖 × ctrlOptions.showBtn* 附加上限 */
+    stageOptions() {
+      const ctrl = this.ctrlOptions || {};
+      const cap = (prop, ctrlKey) => this[prop] !== false
+        && this.settingsOverrides[prop] !== false
+        && (!ctrlKey || ctrl[ctrlKey] !== false);
+      return {
+        search: cap('showSearch'),
+        fullscreen: cap('showFullscreen', 'showBtnFull'),
+        settings: cap('showSettings', 'showBtnSettings'),
+        legend: cap('showLegend', 'showBtnLegend'),
+        bird: cap('showBirdView', 'showBtnBird'),
+        zoom: cap('showZoomControl'),
+        export: cap('showExport', 'showBtnExport'),
+        import: cap('showImport', 'showBtnImport'),
+        columnFilter: cap('showColumnFilter')
+      };
+    },
+    /** 交互开关（运行期） */
+    interactions() {
+      return {
+        drag: this.effBool('enableDrag'),
+        wheel: this.effBool('enableWheel'),
+        zoom: this.effBool('enableZoom')
+      };
+    },
+    /** 导出弹窗 / 文件名等运行期有效值 */
+    exportUi() {
+      return {
+        variant: this.eff('exportVariant'),
+        name: this.eff('exportName'),
+        title: this.eff('exportTitle'),
+        hint: this.eff('exportHint'),
+        formats: this.eff('exportFormats'),
+        pngScales: this.eff('exportPngScales'),
+        svgSizes: this.eff('exportSvgSizes'),
+        defaultPngScale: this.eff('exportDefaultPngScale'),
+        defaultSvgSize: this.eff('exportDefaultSvgSize'),
+        showScale: this.eff('exportShowScale'),
+        supportsPicked: this.eff('exportSupportsPicked'),
+        supportsLive: this.eff('exportSupportsLive'),
+        supportsBatch: this.eff('exportSupportsBatch'),
+        columnOnly: this.eff('exportColumnOnly'),
+        showSearch: this.eff('exportShowSearch'),
+        showColumns: this.eff('exportShowColumns'),
+        showFields: this.eff('exportShowFields'),
+        showCheckboxes: this.eff('exportShowCheckboxes')
+      };
+    },
+    /** 设置面板「硬上限」说明：每个布尔 prop 是否可在面板里开关 */
+    propCaps() {
+      const caps = {
+        canEdit: this.canEdit,
+        loadingLocked: this.loadingHardOff,
+        nodeCount: this.nodeCount,
+        progressive: !!(this.ctrlOptions && this.ctrlOptions.progressiveBuild)
+      };
+      const lock = (key, reason) => { caps[key] = { locked: true, reason }; };
+      const canOff = (key) => { caps[key] = { locked: false, reason: '' }; };
+      const kebab = (key) => key.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase());
+      const propOn = (key) => this[key] !== false;
+      const stageKeys = ['showSearch', 'showFullscreen', 'showSettings', 'showLegend', 'showBirdView', 'showZoomControl', 'showExport', 'showImport'];
+      stageKeys.forEach((key) => {
+        if (key === 'showSettings') {
+          lock(key, '由页面 props 控制，面板内不可关闭（避免误锁打不开设置）');
+          return;
+        }
+        if (!propOn(key)) lock(key, 'props 已关闭（:' + kebab(key) + '="false"）');
+        else canOff(key);
+      });
+      ['enableDrag', 'enableWheel', 'enableZoom'].forEach((key) => {
+        if (!propOn(key)) lock(key, 'props 已关闭（:' + kebab(key) + '="false"）');
+        else canOff(key);
+      });
+      const writeKeys = ['showColumnAdd', 'showColumnImport', 'showColumnExport', 'showNodeDrag',
+        'showNodeAdd', 'showNodeEdit', 'showNodeDelete', 'showWireDelete', 'showWireCreate'];
+      [
+        'showColumnCount', 'showColumnAdd', 'showColumnImport', 'showColumnExport', 'showColumnFilter',
+        'showNodeDrag', 'showNodeCheckbox', 'showNodeRadio', 'showNodeAdd', 'addAskPosition',
+        'showNodeInfo', 'showNodeEdit', 'showNodeDelete', 'showNodeJump',
+        'showWires', 'showWireDelete', 'showWireCreate',
+        'nativeDrawer', 'keepViewOnDataChange'
+      ].forEach((key) => {
+        const wireChild = key === 'showWireDelete' || key === 'showWireCreate';
+        const lockedByEdit = writeKeys.indexOf(key) >= 0 && !this.canEdit;
+        if (!propOn(key)) lock(key, 'props 已关闭（:' + kebab(key) + '="false"）');
+        else if (lockedByEdit) lock(key, '游客只读 / edit-enabled=false');
+        else if (wireChild && !this.effBool('showWires')) lock(key, '需先开启「连线」');
+        else canOff(key);
+      });
+      caps.exportFormats = { options: (this.exportFormats || []).slice() };
+      caps.exportPngScales = { options: (this.exportPngScales || []).slice() };
+      caps.exportSvgSizes = { options: (this.exportSvgSizes || []).slice() };
+      return caps;
+    },
+    /** 设置面板展示用的有效值（props 上限内的运行期值） */
+    settingsEffective() {
+      return {
+        showSearch: this.stageOptions.search,
+        showFullscreen: this.stageOptions.fullscreen,
+        showSettings: this.stageOptions.settings,
+        showLegend: this.stageOptions.legend,
+        showBirdView: this.stageOptions.bird,
+        showZoomControl: this.stageOptions.zoom,
+        showExport: this.stageOptions.export,
+        showImport: this.stageOptions.import,
+        exportPos: this.eff('exportPos'),
+        legendOpen: this.legendOpen,
+        birdOpen: this.birdOpen,
+        enableDrag: this.interactions.drag,
+        enableWheel: this.interactions.wheel,
+        enableZoom: this.interactions.zoom,
+        showColumnCount: this.effBool('showColumnCount'),
+        showColumnAdd: this.effBool('showColumnAdd'),
+        showColumnImport: this.effBool('showColumnImport'),
+        showColumnExport: this.effBool('showColumnExport'),
+        showColumnFilter: this.effBool('showColumnFilter'),
+        showNodeDrag: this.effBool('showNodeDrag'),
+        showNodeCheckbox: this.effBool('showNodeCheckbox'),
+        showNodeRadio: this.effBool('showNodeRadio'),
+        showNodeAdd: this.effBool('showNodeAdd'),
+        addAskPosition: this.effBool('addAskPosition'),
+        showNodeInfo: this.effBool('showNodeInfo'),
+        showNodeEdit: this.effBool('showNodeEdit'),
+        showNodeDelete: this.effBool('showNodeDelete'),
+        showNodeJump: this.effBool('showNodeJump'),
+        showWires: this.effBool('showWires'),
+        showWireDelete: this.effBool('showWireDelete'),
+        showWireCreate: this.effBool('showWireCreate'),
+        nativeDrawer: this.effBool('nativeDrawer'),
+        keepViewOnDataChange: this.effBool('keepViewOnDataChange'),
+        nodeSkin: this.eff('nodeSkin'),
+        headSkin: this.eff('headSkin'),
+        coreSkin: this.eff('coreSkin'),
+        trackSkin: this.eff('trackSkin'),
+        trainSkin: this.eff('trainSkin'),
+        pillSkin: this.eff('pillSkin'),
+        palette: this.eff('palette'),
+        coreTitle: this.eff('coreTitle'),
+        coreType: this.eff('coreType'),
+        coreDesc: this.eff('coreDesc'),
+        coreLogo: this.eff('coreLogo'),
+        exportVariant: this.exportUi.variant,
+        exportName: this.exportUi.name,
+        exportTitle: this.exportUi.title,
+        exportHint: this.exportUi.hint,
+        exportFormats: this.exportUi.formats,
+        exportShowScale: this.exportUi.showScale,
+        exportSupportsPicked: this.exportUi.supportsPicked,
+        exportSupportsLive: this.exportUi.supportsLive,
+        exportSupportsBatch: this.exportUi.supportsBatch,
+        exportColumnOnly: this.exportUi.columnOnly,
+        exportShowSvg: this.eff('exportShowSvg'),
+        exportShowPng: this.eff('exportShowPng'),
+        exportShowXlsx: this.eff('exportShowXlsx'),
+        exportShowXmind: this.eff('exportShowXmind'),
+        exportShowPdf: this.eff('exportShowPdf'),
+        exportShowWord: this.eff('exportShowWord'),
+        exportShowJson: this.eff('exportShowJson'),
+        exportShowSearch: this.exportUi.showSearch,
+        exportShowColumns: this.exportUi.showColumns,
+        exportShowFields: this.exportUi.showFields,
+        exportShowCheckboxes: this.exportUi.showCheckboxes,
+        exportDefaultPngScale: this.exportUi.defaultPngScale,
+        exportDefaultSvgSize: this.exportUi.defaultSvgSize
+      };
+    },
+
     /** 按钮级显隐：启动时注入引擎，运行期变化走 setInteractionOptions。
      *  写操作（新增 / 编辑 / 删除 / 导入 / 导出 / 连线增删 / 拖拽换序）对游客强制关闭。 */
     featureOptions() {
       const edit = this.canEdit;
       return {
-        wheelEnabled: this.enableWheel,
-        showColumnCount: this.showColumnCount,
-        showColumnAdd: edit && this.showColumnAdd,
-        showColumnImport: edit && this.showColumnImport,
-        showColumnExport: edit && this.showColumnExport,
-        showColumnFilter: this.showColumnFilter,
-        showNodeDrag: edit && this.showNodeDrag,
-        showNodeCheckbox: this.showNodeCheckbox,
-        showNodeRadio: this.showNodeRadio,
-        showNodeAdd: edit && this.showNodeAdd,
-        showNodeInfo: this.showNodeInfo,
-        showNodeEdit: edit && this.showNodeEdit,
-        showNodeDelete: edit && this.showNodeDelete,
-        showNodeJump: this.showNodeJump,
-        showWires: this.showWires,
-        showWireDelete: edit && this.showWireDelete,
+        wheelEnabled: this.interactions.wheel,
+        searchVisible: this.stageOptions.search,
+        showColumnCount: this.effBool('showColumnCount'),
+        showColumnAdd: edit && this.effBool('showColumnAdd'),
+        showColumnImport: edit && this.effBool('showColumnImport'),
+        showColumnExport: edit && this.effBool('showColumnExport'),
+        showColumnFilter: this.effBool('showColumnFilter'),
+        showNodeDrag: edit && this.effBool('showNodeDrag'),
+        showNodeCheckbox: this.effBool('showNodeCheckbox'),
+        showNodeRadio: this.effBool('showNodeRadio'),
+        showNodeAdd: edit && this.effBool('showNodeAdd'),
+        showNodeInfo: this.effBool('showNodeInfo'),
+        showNodeEdit: edit && this.effBool('showNodeEdit'),
+        showNodeDelete: edit && this.effBool('showNodeDelete'),
+        showNodeJump: this.effBool('showNodeJump'),
+        showWires: this.effBool('showWires'),
+        showWireDelete: edit && this.effBool('showWireDelete'),
         wireDeleteExclude: this.wireDeleteExclude,
-        showWireCreate: edit && this.showWireCreate,
-        showExport: edit && this.showExport,
-        showImport: edit && this.showImport
+        showWireCreate: edit && this.effBool('showWireCreate'),
+        showExport: edit && this.stageOptions.export,
+        showImport: edit && this.stageOptions.import
       };
     }
   },
@@ -1194,14 +1573,21 @@ export default {
         this.syncPageBarItems();
       }
     },
-    enableDrag(val) {
-      if (this.engine) this.engine.setInteractionOptions({ dragEnabled: val });
+    /** 拖动 / 滚轮 / 缩放：props 或设置覆盖变化都走这里（替代原来三个单 prop watcher） */
+    interactions: {
+      deep: true,
+      handler(val) {
+        if (!this.engine) return;
+        this.engine.setInteractionOptions({
+          dragEnabled: !!val.drag,
+          wheelEnabled: !!val.wheel,
+          zoomEnabled: !!val.zoom
+        });
+      }
     },
-    enableZoom(val) {
-      if (this.engine) this.engine.setInteractionOptions({ zoomEnabled: val });
-    },
-    enableWheel(val) {
-      if (this.engine) this.engine.setInteractionOptions({ wheelEnabled: val });
+    /** 宿主 loading：true→false 表示数据到手（之前出现过 true 就不再视为「硬关闭」） */
+    loading(val) {
+      if (val === true) this.hostLoadingSeen = true;
     },
     featureOptions: {
       deep: true,
@@ -1223,14 +1609,55 @@ export default {
     },
     graphData(val) {
       if (!val || !Array.isArray(val.cols) || !val.cols.length) return;
-      if (this.engine) this.engine.setGraphData(val.cols, { keepView: this.keepViewOnDataChange });
-      else this.start();
+      // 构建中换数据：只记「有新数据」，等本轮构建收尾后再应用最新一份
+      if (this.build.active) {
+        this.pendingGraphData = true;
+        return;
+      }
+      if (!this.engine) {
+        this.start();
+        return;
+      }
+      const apply = () => {
+        if (!this.engine) return;
+        this.engine.setGraphData(val.cols, { keepView: this.effBool('keepViewOnDataChange') });
+      };
+      if (this.shouldShowBuildOverlay) {
+        // 先让加载层画出来，再执行同步重排；返回后再补完成态
+        this.beginBuildOverlay();
+        this.$nextTick(() => {
+          if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(() => {
+              apply();
+              this.onBuildProgress({ percent: 100, phase: 'done' });
+              this.onEngineReady();
+            });
+          } else {
+            setTimeout(() => {
+              apply();
+              this.onBuildProgress({ percent: 100, phase: 'done' });
+              this.onEngineReady();
+            }, 16);
+          }
+        });
+      } else {
+        apply();
+      }
     }
+  },
+  created() {
+    // 初始即 loading=true 的宿主（如演示页）也要算「出现过数据阶段」，避免 true→false 后被误判为硬关闭
+    if (this.loading === true) this.hostLoadingSeen = true;
   },
   mounted() {
     this.start();
   },
   beforeUnmount() {
+    if (this.loadingDoneTimer) {
+      clearTimeout(this.loadingDoneTimer);
+      this.loadingDoneTimer = null;
+    }
+    this.stopLoadingPreview();
     if (this.engine) {
       this.engine.stop();
       this.engine = null;
@@ -1243,6 +1670,7 @@ export default {
         this.engine.setPageBarItems(this.pageHeaderItems, this.pageFooterItems);
       }
     },
+
     /**
      * Vue 3 没有 $listeners：未声明的监听器会挂在 $attrs 上（onWireDelete / onViewChange ...），
      * 用它判断页面是否监听了某个事件，避免无谓地接引擎回调。兼容数组形式的监听器。
@@ -1267,7 +1695,7 @@ export default {
      */
     handleNodeInfo(meta) {
       if (!meta) return;
-      if (!this.nativeDrawer) {
+      if (!this.effBool('nativeDrawer')) {
         this.$emit('node-info', meta);
         return;
       }
@@ -1298,7 +1726,7 @@ export default {
           emitAdd('below');
           return;
         }
-        if (!this.addAskPosition) {
+        if (!this.effBool('addAskPosition')) {
           emitAdd('below');
           return;
         }
@@ -1375,26 +1803,311 @@ export default {
       next.footer = build('pageBarFooter', this.pageFooterItems);
       this.pageBarAnchors = next;
     },
+    /* ---------- 运行期设置 / 加载层 ---------- */
+    /** 运行期有效值：设置面板覆盖优先，否则用 props（props 仍是硬上限，校验在 onSettingsChange） */
+    eff(name) {
+      return this.settingsOverrides[name] !== undefined ? this.settingsOverrides[name] : this[name];
+    },
+    /** 布尔 prop 的有效值：prop=false 永远关（硬上限），否则受运行期覆盖影响 */
+    effBool(name) {
+      if (this[name] === false) return false;
+      return this.settingsOverrides[name] !== false;
+    },
+    /** 渲染阶段的阶段文案（用户覆盖优先；否则按 phase 取内置文案） */
+    renderPhaseText(cfg) {
+      if (cfg.renderOverride) return cfg.renderOverride;
+      const texts = DISPLAY_TEXTS.loading;
+      const detail = this.build.detail;
+      switch (this.build.phase) {
+        case 'relations': return texts.relations;
+        case 'layout': return texts.layout;
+        case 'textures': return texts.textures;
+        case 'nodes':
+          if (detail && detail.total) {
+            return texts.nodes.replace('{done}', detail.done).replace('{total}', detail.total);
+          }
+          return cfg.renderText;
+        default: return cfg.renderText;
+      }
+    },
+    /** 开始展示「引擎渲染阶段」加载层 */
+    beginBuildOverlay() {
+      const seen = this.loading === true || this.loadingProgress != null || this.build.dataPhaseSeen;
+      this.build = {
+        active: true,
+        percent: 0,
+        phase: 'prepare',
+        detail: null,
+        done: false,
+        dataPhaseSeen: seen
+      };
+      if (!this.loadingShownAt) this.loadingShownAt = Date.now();
+      this.lastLoadingPercent = -1;
+      this.$emit('loading-start', {
+        title: this.overlayState.title,
+        text: this.overlayState.text,
+        percent: this.overlayState.percent
+      });
+    },
+    /** 引擎构建进度 → 更新加载层（按整数百分比对外去重） */
+    onBuildProgress(payload) {
+      if (!this.build.active || !payload) return;
+      const percent = Number(payload.percent);
+      if (!Number.isFinite(percent)) return;
+      this.build.percent = Math.max(0, Math.min(100, percent));
+      this.build.phase = payload.phase || this.build.phase;
+      this.build.detail = payload.detail || null;
+      if (this.build.phase === 'done') this.build.done = true;
+      const mapped = this.overlayState.percent;
+      const rounded = mapped == null ? null : Math.round(mapped);
+      if (rounded != null && rounded !== this.lastLoadingPercent) {
+        this.lastLoadingPercent = rounded;
+        this.$emit('loading-progress', {
+          percent: rounded,
+          phase: this.build.phase,
+          text: this.overlayState.text,
+          detail: this.build.detail
+        });
+      }
+    },
+    /** 引擎构建完成：补 100% → 展示完成态 → 最短时长后收起 */
+    onEngineReady() {
+      this.$emit('graph-ready');
+      if (!this.build.active) {
+        this.applyPendingGraphData();
+        return;
+      }
+      this.build.percent = 100;
+      this.build.phase = 'done';
+      this.build.done = true;
+      const cfg = this.loadingConfig;
+      const elapsed = this.loadingShownAt ? Date.now() - this.loadingShownAt : 0;
+      const hold = Math.max(300, cfg.minMs - elapsed + 250);
+      clearTimeout(this.loadingDoneTimer);
+      this.loadingDoneTimer = setTimeout(() => {
+        this.loadingDoneTimer = null;
+        this.build = { active: false, percent: 0, phase: '', detail: null, done: false, dataPhaseSeen: false };
+        this.loadingShownAt = 0;
+        this.lastLoadingPercent = -1;
+        // 宿主 / 手动层仍开着时加载层还没真正隐藏，不发 loading-end
+        if (this.loading !== true && !this.manualLoading.on) {
+          this.$emit('loading-end', { cancelled: false });
+        }
+        this.applyPendingGraphData();
+      }, hold);
+    },
+    /** 构建期间收到的新数据：收尾后应用最新一份（不再次显示加载层） */
+    applyPendingGraphData() {
+      if (!this.pendingGraphData) return;
+      this.pendingGraphData = false;
+      const d = this.graphData;
+      if (!d || !Array.isArray(d.cols) || !d.cols.length) return;
+      const cols = d.cols;
+      this.$nextTick(() => {
+        if (this.engine) this.engine.setGraphData(cols, { keepView: this.effBool('keepViewOnDataChange') });
+      });
+    },
+    /** 设置面板：界面 / 主题 / 导出 / 圆心 等运行期覆盖（受 props 硬上限约束） */
+    onSettingsChange(payload) {
+      const key = payload && payload.key;
+      if (!key) return;
+      const cap = this.propCaps[key];
+      if (cap && cap.locked) return; // props / 登录态已经锁死
+      // 布尔 props 为硬上限：props=false 时任何设置都不能把它打开
+      if (typeof this[key] === 'boolean' && this[key] === false) return;
+      let value = payload.value;
+      if (key === 'exportFormats') {
+        const allowed = this.exportFormats || [];
+        value = (Array.isArray(value) ? value : []).filter((f) => allowed.indexOf(f) >= 0);
+      }
+      // 用新对象整体替换（Vue2/3 都保持响应式，避免 $set / $delete 的版本差异）
+      this.settingsOverrides = Object.assign({}, this.settingsOverrides, { [key]: value });
+      if (key === 'showSearch' && this.engine) {
+        this.engine.setInteractionOptions({ searchVisible: this.stageOptions.search });
+      }
+    },
+    /** 设置面板：按分组恢复 props 默认（清空该组运行期覆盖） */
+    onSettingsReset(payload) {
+      const group = payload && payload.group;
+      const groups = {
+        ui: ['showSearch', 'showFullscreen', 'showLegend', 'showBirdView', 'showZoomControl', 'showExport', 'showImport', 'exportPos',
+          'enableDrag', 'enableWheel', 'enableZoom',
+          'showColumnCount', 'showColumnAdd', 'showColumnImport', 'showColumnExport', 'showColumnFilter',
+          'showNodeDrag', 'showNodeCheckbox', 'showNodeRadio', 'showNodeAdd', 'addAskPosition',
+          'showNodeInfo', 'showNodeEdit', 'showNodeDelete', 'showNodeJump',
+          'showWires', 'showWireDelete', 'showWireCreate', 'nativeDrawer', 'keepViewOnDataChange'],
+        theme: ['nodeSkin', 'headSkin', 'coreSkin', 'trackSkin', 'trainSkin', 'pillSkin', 'palette'],
+        core: ['coreTitle', 'coreType', 'coreDesc', 'coreLogo'],
+        export: ['exportVariant', 'exportName', 'exportTitle', 'exportHint', 'exportFormats',
+          'exportShowScale', 'exportSupportsPicked', 'exportSupportsLive', 'exportSupportsBatch', 'exportColumnOnly',
+          'exportShowSvg', 'exportShowPng', 'exportShowXlsx', 'exportShowXmind', 'exportShowPdf', 'exportShowWord', 'exportShowJson',
+          'exportShowSearch', 'exportShowColumns', 'exportShowFields', 'exportShowCheckboxes',
+          'exportDefaultPngScale', 'exportDefaultSvgSize'],
+        loading: ['loadingMode', 'loadingStyle', 'loadingThreshold', 'loadingMinMs',
+          'loadingTitle', 'loadingDataText', 'loadingRenderText', 'loadingDoneText']
+      };
+      const keys = groups[group] || [];
+      if (group === 'loading') {
+        const nextLoading = Object.assign({}, this.loadingOverrides);
+        keys.forEach((k) => { delete nextLoading[k]; });
+        this.loadingOverrides = nextLoading;
+        return;
+      }
+      const next = Object.assign({}, this.settingsOverrides);
+      keys.forEach((k) => { delete next[k]; });
+      this.settingsOverrides = next;
+    },
+    /** 设置面板「加载」页签：整体覆盖 session 配置 */
+    onLoadingChange(cfg) {
+      this.loadingOverrides = Object.assign({}, this.loadingOverrides, cfg || {});
+    },
+    /**
+     * 设置面板「加载」页签：按当前配置播放一次加载过程（0→100 → 完成态停留 → 收起）。
+     * 不重新拉数据 / 不重建引擎，便于即时检查进度条 / 环形样式与文案；预览层盖在设置弹窗之上。
+     */
+    previewLoading() {
+      if (this.loadingHardOff || this.loading === true || this.build.active
+        || this.loadingPreviewTimer || this.loadingPreviewHoldTimer) return;
+      const cfg = this.loadingConfig;
+      const duration = Math.max(800, Math.min(2000, Number(cfg.minMs) || 1200));
+      const hold = Math.max(400, Number(cfg.minMs) || 600);
+      const startedAt = Date.now();
+      this.manualLoading = { on: true, title: '', text: cfg.dataText, percent: 0, preview: true, done: false };
+      if (!this.loadingShownAt) this.loadingShownAt = startedAt;
+      this.$emit('loading-start', { title: cfg.title, text: cfg.dataText, percent: 0 });
+      this.loadingPreviewTimer = setInterval(() => {
+        const pct = Math.min(100, ((Date.now() - startedAt) / duration) * 100);
+        if (pct < 100) {
+          this.manualLoading.percent = pct;
+          return;
+        }
+        clearInterval(this.loadingPreviewTimer);
+        this.loadingPreviewTimer = null;
+        this.manualLoading = Object.assign({}, this.manualLoading, { percent: 100, text: '', done: true });
+        this.loadingPreviewHoldTimer = setTimeout(() => {
+          this.loadingPreviewHoldTimer = null;
+          this.hideLoading();
+        }, hold);
+      }, 50);
+    },
+    /** 宿主手动打开加载层（数据阶段 0–40，或 absolute 按传入百分比） */
+    showLoading(options) {
+      const o = options || {};
+      let percent = null;
+      if (o.percent != null) {
+        const n = Math.max(0, Math.min(100, Number(o.percent) || 0));
+        percent = o.phase === 'absolute' ? n : Math.min(40, n);
+      }
+      this.stopLoadingPreview();
+      this.manualLoading = {
+        on: true,
+        title: o.title || '',
+        text: o.text || '',
+        percent: percent,
+        preview: false,
+        done: false
+      };
+      if (!this.loadingShownAt) this.loadingShownAt = Date.now();
+      this.$emit('loading-start', {
+        title: this.overlayState.title,
+        text: this.overlayState.text,
+        percent: this.overlayState.percent
+      });
+    },
+    /** 宿主手动更新进度 / 文案 */
+    setLoadingProgress(percent, text) {
+      if (percent != null) {
+        const n = Number(percent);
+        this.manualLoading.percent = Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : null;
+      } else {
+        this.manualLoading.percent = null;
+      }
+      if (text != null) this.manualLoading.text = String(text);
+    },
+    /** 宿主手动收起加载层 */
+    hideLoading() {
+      this.stopLoadingPreview();
+      this.manualLoading.on = false;
+      this.manualLoading.percent = null;
+      this.manualLoading.preview = false;
+      this.manualLoading.done = false;
+      if (!this.build.active && this.loading !== true) {
+        this.loadingShownAt = 0;
+        this.$emit('loading-end', { cancelled: false });
+      }
+    },
+    /** 清掉设置面板预览的计时器 */
+    stopLoadingPreview() {
+      if (this.loadingPreviewTimer) {
+        clearInterval(this.loadingPreviewTimer);
+        this.loadingPreviewTimer = null;
+      }
+      if (this.loadingPreviewHoldTimer) {
+        clearTimeout(this.loadingPreviewHoldTimer);
+        this.loadingPreviewHoldTimer = null;
+      }
+    },
+    /** 启动引擎时的 ctrlOptions：页面预设 + 运行期快照，再兜底 props 硬上限 */
+    effectiveCtrlOptions() {
+      const ctrl = Object.assign({}, this.ctrlPresets);
+      if (!this.effBool('showWires')) ctrl.wireVisible = false;
+      return ctrl;
+    },
+    /**
+     * 导出当前运行期配置，供宿主在重挂组件前保存、挂载时经 runtime-config 回传。
+     * ctrl 取引擎里的实时值（设置面板的布局 / 连线等改动直接写在 S.CTRL 上）；
+     * 引擎未启动时退回页面预设。
+     */
+    getRuntimeConfig() {
+      const live = this.engine && this.engine.getCtrlOptions ? this.engine.getCtrlOptions() : null;
+      return {
+        ctrl: Object.assign({}, live || this.effectiveCtrlOptions()),
+        settings: Object.assign({}, this.settingsOverrides),
+        loading: Object.assign({}, this.loadingOverrides)
+      };
+    },
+
     start() {
+      if (this.engine || this.starting) return;
+      const data = this.graphData;
+      if (!data || !Array.isArray(data.cols) || !data.cols.length) return;
+      if (this.shouldShowBuildOverlay) {
+        // 先画加载层，再让同步构建开始（构建期间主线程被占，无法再重绘）
+        this.beginBuildOverlay();
+        this.starting = true;
+        this.$nextTick(() => {
+          if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => this.startEngineNow());
+          else setTimeout(() => this.startEngineNow(), 16);
+        });
+      } else {
+        this.startEngineNow();
+      }
+    },
+    /** 真正启动引擎（start 可能在加载层画完后延后一帧调用） */
+    startEngineNow() {
+      this.starting = false;
+      if (this.engine) return;
       const data = this.graphData;
       if (!data || !Array.isArray(data.cols) || !data.cols.length) return;
       // 子组件已渲染，DOM 中存在 #board / #ctrlModal 等节点
       this.engine = startEngine({
         cols: data.cols,
-        ctrl: this.ctrlOptions,
+        ctrl: this.effectiveCtrlOptions(),
         /* 页头 / 页尾总览条条目：引擎直接画在画布内容里（与图谱同坐标 / 同裁剪） */
         pageHeaderItems: this.pageHeaderItems,
         pageFooterItems: this.pageFooterItems,
-        /* 构建完成（含渐进式）后通知页面，用于收起 loading 遮罩 */
-        onReady: () => this.$emit('graph-ready'),
+        /* 构建完成（含渐进式）后通知页面：收加载层 + 发 graph-ready */
+        onReady: () => this.onEngineReady(),
+        /* 构建进度（加载层百分比 / 阶段文案） */
+        onBuildProgress: (payload) => this.onBuildProgress(payload),
         theme: this.themeOptions,
         core: this.coreOptions,
-        dragEnabled: this.enableDrag,
-        zoomEnabled: this.enableZoom,
-        searchVisible: this.showSearch,
+        dragEnabled: this.interactions.drag,
+        zoomEnabled: this.interactions.zoom,
+        searchVisible: this.stageOptions.search,
         /* 图例 / 鸟瞰图：进来默认展开（页面可传 :legend-open="false" / :bird-open="false" 收起来） */
-        legendOpen: this.showLegend && this.legendOpen,
-        birdOpen: this.showBirdView && this.birdOpen,
+        legendOpen: this.stageOptions.legend && this.legendOpen,
+        birdOpen: this.stageOptions.bird && this.birdOpen,
         columnAddMap: this.columnAdd,
         ...this.featureOptions,
         onNodeActivate: (meta) => this.$emit('node-activate', meta),
@@ -1535,7 +2248,7 @@ export default {
       this.exporting = true;
       this.exportError = '';
       const name = EXPORT_FORMAT_NAMES[key] || String(key).toUpperCase();
-      const base = String(this.exportName || '能力图谱').replace(/[\\/:*?"<>|]/g, '_') || '能力图谱';
+      const base = String(this.eff('exportName') || '能力图谱').replace(/[\\/:*?"<>|]/g, '_') || '能力图谱';
       const fields = this.exportFieldDefs;
       const engine = this.engine;
       const graphData = { cols: cols };
@@ -1731,7 +2444,7 @@ export default {
       this.exporting = true;
       this.exportError = '';
       const name = EXPORT_FORMAT_NAMES[key] || String(key).toUpperCase();
-      const base = String(this.exportName || '能力图谱').replace(/[\\/:*?"<>|]/g, '_') || '能力图谱';
+      const base = String(this.eff('exportName') || '能力图谱').replace(/[\\/:*?"<>|]/g, '_') || '能力图谱';
       let outcome = 'success';
       beginExportProgress('正在准备逐节点导出…', {
         title: '正在导出 ' + name,

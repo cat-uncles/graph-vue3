@@ -262,6 +262,7 @@ const DESC = {
   coreLogo: '圆心徽标图片地址（dataURI / URL），空 = 不画',
   graphData: '三列数据 { cols, counts }',
   ctrlOptions: '运行控制预设（覆盖设置面板默认值，如 colArcBend / coreDisplay）',
+  runtimeConfig: '运行期配置快照（getRuntimeConfig() 的返回值）；重挂组件时回传以保留设置弹窗里改过的配置',
   showSearch: '显示搜索框',
   showFullscreen: '显示全屏按钮',
   showLegend: '显示图例按钮与面板',
@@ -337,7 +338,11 @@ const DESC = {
   exportHint: '导出弹窗补充提示',
   showImport: '右下角「导入」按钮（监听 import-request 可自定义窗口）',
   pageHeaderItems: '页头总览条条目',
-  pageFooterItems: '页尾总览条条目'
+  pageFooterItems: '页尾总览条条目',
+  loading: '加载层宿主接管：null = 按 loadingMode 自动；true = 数据阶段（接口请求）；false = 挂载时强制关闭内置加载层',
+  loadingText: '数据阶段文案（空 = loadingDataText / 内置文案）',
+  loadingTitle: '加载层标题覆盖（空 = loadingTitle / 内置文案）',
+  loadingProgress: '数据阶段进度 0–100；null = 不确定进度（进度条来回走）'
 };
 
 const FEATURES = [
@@ -349,6 +354,7 @@ const FEATURES = [
   { title: '搜索 / 图例 / 鸟瞰', items: ['搜索联想与结果定位、命中高亮 / 聚焦', '图例点击隐藏列、鸟瞰图（固定高度只画当前窗口）'] },
   { title: '导出 / 导入', items: ['SVG / PNG / Excel / Word / PDF / XMind / JSON', '按选择 / 按如图 / 逐节点，尺寸与清晰度档位', 'JSON 导入（默认文件选择；可监听 import-request 自定义）'] },
   { title: '页头 / 页尾', items: ['总览条条目、跟随图谱 / 固定边缘', '宽度铺满 / 跟随列宽 / 自定义，左中右对齐'] },
+  { title: '加载进度', items: ['内置进度条：数据阶段（接口）+ 渲染阶段（引擎构建）', 'auto / always / off、进度条 / 环形、阈值、文案可配', '设置面板可一键预览（按当前样式 / 文案播放一次）', '宿主可通过 loading props 或 showLoading() 接管'] },
   { title: '主题', items: ['浅色 / 深色皮肤（节点 / 列头 / 圆心 / 轨道 / 动车）', '调色板、逐列颜色、连线颜色覆盖'] },
   { title: '性能', items: ['10 万 / 100 万节点渐进式构建', 'LOD 色块、纹理懒加载 + LRU 缓存'] },
   { title: '事件接管', items: ['全部业务动作对外抛事件（见「事件」页）', '监听后优先走页面：新增 / 导入 / 导出等不再弹内置窗口'] }
@@ -367,7 +373,7 @@ const EVENT_ROWS = [
   { name: 'selection-change', when: '多选 / 单选 / 列头全选', desc: '{ ci, keys } 当前列选中的节点 key' },
   { name: 'column-action', when: '列头 / 空列「新增 · 导入 · 导出」', desc: '{ action, ci, column }；未监听时引擎 toast 演示' },
   { name: 'column-visibility', when: '列显示 / 隐藏', desc: '内建图例 / 外部调用 / 搜索跳转都会触发' },
-  { name: 'wire-create', when: '端口拖拽连线', desc: '{ a, b } 源 / 目标节点 key' },
+  { name: 'wire-create', when: '端口拖拽连线', desc: '{ fromKey, toKey, fromCi, toCi, direction }；direction=rtl 时 fromKey 是右列节点、应写入 relPrev，ltr 写入 relNext' },
   { name: 'wire-delete', when: '点击连线中点红 ✕', desc: '页面弹确认并调删除接口' },
   { name: 'import-request', when: '右下角「导入」', desc: '监听后不再弹默认文件选择器，页面打开自定义导入窗口' },
   { name: 'graph-import', when: '默认导入解析完成', desc: '{ cols }，组件已更新 graphData' },
@@ -376,7 +382,10 @@ const EVENT_ROWS = [
   { name: 'export-error', when: '内置导出失败', desc: '{ format, error }' },
   { name: 'export-cancelled', when: '内置导出取消', desc: '{ format }' },
   { name: 'view-change', when: '缩放 / 平移变化', desc: '{ z, x, y }' },
-  { name: 'graph-ready', when: '引擎构建完成', desc: '页面可收起 loading' }
+  { name: 'loading-start', when: '加载层实际显示', desc: '{ title, text, percent }；宿主 loading=true / 引擎构建 / showLoading() 都会触发' },
+  { name: 'loading-progress', when: '加载进度变化', desc: '{ percent, phase, text, detail }；按整数百分比去重，phase: data / prepare / relations / layout / nodes / textures / done' },
+  { name: 'loading-end', when: '加载层完全隐藏', desc: '{ cancelled? }；完成态停留 loadingMinMs 后触发' },
+  { name: 'graph-ready', when: '引擎构建完成', desc: '页面可收起自定义 loading；内置加载层会自行收尾' }
 ];
 
 /* ---------- 设置（ctrlOptions）说明：默认值直接读 DEFAULT_CTRL，文案在此维护 ---------- */
@@ -435,6 +444,7 @@ const CTRL_DESC = {
   searchHighlight: '搜索高亮：focus 只亮匹配 / keep 不淡化',
   searchMatch: '搜索匹配：name 仅名称 / all 全字段',
   wireVisible: '显示连线',
+  wireDirection: '允许的连线方向：ltr 仅左→右（默认）/ both 同时允许左→右（relNext）+ 右→左（relPrev）',
   wireColor: '连线颜色：dynamic 跟随列色 / static',
   wireDragColor: '拉线预览颜色：static / dynamic 跟随源列',
   wireFlow: '连线流光',
@@ -480,7 +490,15 @@ const CTRL_DESC = {
   pageBarOffset: '页头条水平偏移（px）',
   pageBarVerticalMode: '页头 / 页尾纵向位置：follow 跟随图谱 / edge 固定画布边缘',
   pageHeaderOffset: '页头纵向偏移（逻辑 px）',
-  pageFooterOffset: '页尾纵向偏移（逻辑 px）'
+  pageFooterOffset: '页尾纵向偏移（逻辑 px）',
+  loadingMode: '加载层：auto 渐进式构建或节点数达到阈值才显示 / always 总是 / off 关闭自动进度',
+  loadingStyle: '加载层样式：bar 进度条 / ring 环形',
+  loadingThreshold: 'auto 模式节点总数阈值（默认 3000；渐进式构建始终显示）',
+  loadingMinMs: '加载层最短展示时长（ms，默认 400，避免小图闪烁）',
+  loadingTitle: '加载层标题覆盖（空 = 内置「正在加载图谱」）',
+  loadingDataText: '数据阶段文案覆盖（空 = 内置「正在获取图谱数据…」）',
+  loadingRenderText: '渲染阶段文案覆盖（空 = 按阶段使用内置文案）',
+  loadingDoneText: '加载完成文案覆盖（空 = 内置「加载完成」）'
 };
 
 const CTRL_GROUPS = [
@@ -489,11 +507,12 @@ const CTRL_GROUPS = [
   { g: '轨道 / 动车', keys: ['colTrackMode', 'colTrackWidth', 'colTrackScale', 'colArcBend', 'nodeAlign', 'coreTrackMode', 'coreTrackWidth', 'coreTrackScale', 'coreEmblemScale', 'colTrainsVisible', 'coreTrainVisible', 'trainMode', 'trainSpeed', 'coreMode', 'coreSpeed', 'trainPark', 'coreTrainPark', 'colTrainScale', 'coreTrainScale', 'syncSize'] },
   { g: '节点 / 列头', keys: ['nodeActionPos', 'nodeGap', 'nodeVGap', 'nodeLodPx', 'colHeadsVisible', 'colHeadWidthMode', 'colHeadHeightMode', 'colHeadWidth', 'colHeadHeight', 'colHeadAlign', 'colHeadOffset', 'scrollBtnVisible', 'scrollBtnShowStatic', 'scrollBtnAlign', 'scrollBtnOffset', 'scrollBtnShowName'] },
   { g: '高亮 / 搜索', keys: ['highlightMode', 'highlightFocus', 'searchHighlight', 'searchMatch'] },
-  { g: '连线', keys: ['wireVisible', 'wireColor', 'wireDragColor', 'wireFlow', 'wireArrow', 'portDisplay', 'wireCurveX1', 'wireCurveX2', 'wireCurveY1', 'wireCurveY2'] },
+  { g: '连线', keys: ['wireVisible', 'wireDirection', 'wireColor', 'wireDragColor', 'wireFlow', 'wireArrow', 'portDisplay', 'wireCurveX1', 'wireCurveX2', 'wireCurveY1', 'wireCurveY2'] },
   { g: '圆心 / 背景', keys: ['coreDisplay', 'coreTitleWidthMode', 'coreTitleWidth', 'coreTitleHeight', 'coreTitleFontSize', 'coreTitlePadX', 'bgMode'] },
   { g: '页头 / 页尾', keys: ['pageHeaderVisible', 'pageFooterVisible', 'pageBarWidthMode', 'pageBarWidth', 'pageBarHeightMode', 'pageBarHeight', 'pageBarAlign', 'pageBarOffset', 'pageBarVerticalMode', 'pageHeaderOffset', 'pageFooterOffset'] },
   { g: '控件位置', keys: ['searchPos', 'searchPosX', 'searchPosY', 'zoomPos', 'zoomPosX', 'zoomPosY', 'toolsPos', 'toolsPosX', 'toolsPosY'] },
-  { g: '按钮级显隐', keys: ['showBtnLegend', 'showBtnBird', 'showBtnExport', 'showBtnImport', 'showBtnSettings', 'showBtnFull', 'showZoomIn', 'showZoomOut', 'showZoomReset', 'showZoomSlider'] }
+  { g: '按钮级显隐', keys: ['showBtnLegend', 'showBtnBird', 'showBtnExport', 'showBtnImport', 'showBtnSettings', 'showBtnFull', 'showZoomIn', 'showZoomOut', 'showZoomReset', 'showZoomSlider'] },
+  { g: '加载进度', keys: ['loadingMode', 'loadingStyle', 'loadingThreshold', 'loadingMinMs', 'loadingTitle', 'loadingDataText', 'loadingRenderText', 'loadingDoneText'] }
 ];
 
 /* ---------- 导出方案 ---------- */
@@ -714,6 +733,10 @@ export default {
   :native-drawer="true"
   :edit-enabled="true"
 
+  :loading="loading"
+  :loading-text="loadingText"
+  :loading-progress="loadingProgress"
+
   :enable-drag="true"
   :enable-wheel="true"
   :enable-zoom="true"
@@ -750,7 +773,7 @@ export default {
   :show-wire-create="true"
   :show-wire-delete="true"
 
-  :export-variant="'classic'"
+  export-variant="simple"
   export-name="演示图谱"
 
   :page-header-items="pageHeaderItems"
@@ -822,6 +845,9 @@ export default {
   @export-success="onExportSuccess"
   @export-error="onExportError"
   @export-cancelled="onExportCancelled"
+  @loading-start="onLoadingStart"
+  @loading-progress="onLoadingProgress"
+  @loading-end="onLoadingEnd"
   @graph-ready="onGraphReady"
 >
   <template #topbar>页面自己的顶部导航</template>
@@ -877,6 +903,7 @@ export default {
         ['cols[].coreLinks', 'Array', '仅首列：圆心连到首列哪些节点'],
         ['cols[].actions / actionLabels', 'Array / Object', '可选：覆盖该列可用动作 / 操作段文案'],
         ['items[]', 'Object', '节点：{ id, name, fullName, sub, badge, cardTag, meta, count, raw }'],
+        ['cols[].relPrev', 'Array', 'relPrev[i]：本列第 i 个节点连到「上一列」的下标数组（右→左；仅 wireDirection=both 时渲染/建连）'],
         ['cardTag', 'String', '卡片右上角层级标签（胶囊，如「基础 / 进阶」；不传不显示）'],
         ['counts', 'Object', '可选，总览数量等页面自用数据']
       ]
@@ -896,7 +923,7 @@ export default {
   {
     title: '4. 节点之间的连线',
     paras: [
-      '连线只有两种，均按下标定义：圆心 → 首列（coreLinks）；列 ci → 下一列 ci+1（relNext）。方向左到右，箭头指向目标。'
+      '连线方向：圆心 → 首列（coreLinks，始终左→右）；节点之间 ltr 用 relNext（左→右），rtl 用 relPrev（右→左）。默认 wireDirection=ltr 只显示 relNext；切到 both 时两套同时显示/可建连，圆心连线不反转。'
     ],
     table: {
       head: ['规则', '说明'],
@@ -909,6 +936,7 @@ export default {
         ['换序同步', '列内拖拽换序后，组件自动重排 relNext 行/值与 coreLinks，并重建连线'],
         ['运行时新增', '端口拖拽只能连「下一个可见列」；同列 / 跨列 / 反向 / 自连会提示；成功后进 extraRels 并抛 wire-create'],
         ['运行时删除', '中点红 ✕ → removedRels（本会话内不再画）；抛 wire-delete'],
+        ['展示方向', 'ctrlOptions.wireDirection = ltr（默认，仅左→右）/ both（同时允许 relNext 左→右 + relPrev 右→左；both 下从节点右缘拖出=左→右，从左缘拖出=右→左；圆心→首列始终左→右）'],
         ['持久化', '事件里调后端保存；保存后重新下发 graph-data（推荐由关系表生成 relNext，避免下标漂移）']
       ]
     },
@@ -925,7 +953,9 @@ export default {
 }
 
 // 运行时事件
-wire-create({ fromKey, toKey, fromCi, toCi })          // 如 'c0i1' → 'c1i0'
+wire-create({ fromKey, toKey, fromCi, toCi, direction })
+// ltr（左→右，写 relNext）：fromKey='c0i1' → toKey='c1i0'
+// rtl（右→左，写 relPrev）：fromKey='c1i0' → toKey='c0i1'
 wire-delete({ aKey, bKey, fromCi, toCi, kind })        // kind: 'core' | 'normal'`
   },
   {
@@ -942,7 +972,9 @@ wire-delete({ aKey, bKey, fromCi, toCi, kind })        // kind: 'core' | 'normal
     bullets: [
       'ctrlOptions 只需传想覆盖的键，其余用 DEFAULT_CTRL（见「设置」页签）。',
       '设置弹窗改的是同一份 S.CTRL，运行中即时生效；layoutMode 只在挂载时读取，切换需重新挂载组件（如换 key）。',
-      '同一能力同时受 props 与 ctrlOptions 控制时，props 为 false 优先隐藏。'
+      '同一能力同时受 props 与 ctrlOptions 控制时，props 为 false 优先隐藏。',
+      '需要换 key 重挂组件又要保留设置时：重挂前调 getRuntimeConfig()，把结果经 runtime-config 传回；启动时会合并进 ctrlOptions，并恢复界面 / 主题 / 加载层的运行期覆盖（压测面板的「保留设置」开关就是它的用法：开 = 跨「重新生成」保留，关 = 回到页面预设）。',
+      '设置弹窗的「界面 / 主题 / 导出 / 圆心 / 加载」页签会实时修改 props 的运行期值（会话级，不写回页面），方便预览；props=false 视为硬上限，面板内锁定并提示原因。'
     ]
   },
   {
@@ -975,10 +1007,14 @@ onColumnAction({ action, ci, column }) { /* 自己开窗口 */ }
         ['clearSelection()', '—', '—', '清空聚焦 / 高亮（数据刷新前调用，避免悬空高亮）'],
         ['toggleColumn(ci)', 'ci: 列下标', '—', '切换某列显隐（同图例点击），触发 column-visibility'],
         ['setColumnVisible(ci, visible)', 'ci, Boolean', '—', '设置某列显隐'],
+        ['getRuntimeConfig()', '—', '{ ctrl, settings, loading }', '导出当前运行期配置；重挂组件前保存，挂载时经 runtime-config 回传即可保留设置'],
         ['getHiddenCols()', '—', 'Number[]', '当前隐藏的列下标'],
         ['getColumnColors()', '—', 'String[]', '各列主题色（与列头 / 图例一致）'],
         ['openExport()', '—', '—', '打开内置导出弹窗（监听 export-request 时改为抛事件）'],
-        ['closeExport()', '—', '—', '关闭导出弹窗']
+        ['closeExport()', '—', '—', '关闭导出弹窗'],
+        ['showLoading(opts)', '{ title?, text?, percent?, phase? }', '—', '手动打开加载层；phase=data 按 0–40% 映射，absolute 按传入值'],
+        ['setLoadingProgress(percent, text?)', 'Number, String', '—', '更新手动加载层的进度 / 文案'],
+        ['hideLoading()', '—', '—', '收起手动加载层']
       ]
     },
     code: `this.$refs.graph.resetView();
@@ -1101,7 +1137,47 @@ export default {
     ]
   },
   {
-    title: '14. 注意事项',
+    title: '14. 加载进度条（数据 + 渲染）',
+    paras: [
+      '组件内置加载层，同时覆盖「对接后端接口获取数据」与「渲染图谱」两段时间：数据阶段由宿主 loading / loadingProgress 驱动（0–40%），渲染阶段由引擎 onBuildProgress 自动接续（40–100%）。',
+      '默认 loadingMode=auto：渐进式构建或节点总数达到 loadingThreshold（默认 3000）才显示，小图不闪；设置弹窗「加载」页签可切换 always / off、进度条 / 环形、阈值、最短展示时长与文案。',
+      '宿主推荐时序：loading=true → 拉接口（可更新 loadingProgress）→ 数据到手后 graphData=...; loading=false → 组件接管渲染阶段，直到 graph-ready 后 loading-end。不要在数据到手后继续把 loading 保持为 true。',
+      '也可以在任意时刻用 ref.showLoading() / setLoadingProgress() / hideLoading() 手动接管。'
+    ],
+    table: {
+      head: ['入口', '用法', '说明'],
+      rows: [
+        ['loading', 'Boolean，null / true / false', 'null = 按 loadingMode 自动；true = 数据阶段；false = 挂载时强制关闭内置加载层并锁定设置「加载」页签'],
+        ['loadingText / loadingTitle / loadingProgress', 'String / String / Number', '数据阶段文案、标题覆盖、进度（null = 不确定进度）'],
+        ['loading-* 事件', '@loading-start / @loading-progress / @loading-end', '进度按整数百分比去重；loading-end 在完成态停留后触发'],
+        ['ctrlOptions', 'loadingMode / loadingStyle / loadingThreshold / loadingMinMs / loadingTitle / loadingDataText / loadingRenderText / loadingDoneText', '设置弹窗「加载」页签与页面预设共用同一套键'],
+        ['实例方法', 'showLoading / setLoadingProgress / hideLoading', '手动接管数据阶段（不依赖 props）']
+      ]
+    },
+    code: `<radial-graph
+  :graph-data="graphData"
+  :loading="loading"
+  :loading-text="loadingText"
+  :loading-progress="loadingProgress"
+  @loading-progress="onLoadingProgress"
+  @graph-ready="onGraphReady"
+/>
+
+<script>
+export default {
+  data() {
+    return { graphData: null, loading: true, loadingText: '正在请求图谱数据…', loadingProgress: 0 };
+  },
+  async created() {
+    const data = await api.loadGraph((pct) => { this.loadingProgress = Math.min(40, pct * 0.4); });
+    this.graphData = data;
+    this.loading = false; // 渲染阶段由内置加载层自动接续
+  }
+};
+<\/script>`
+  },
+  {
+    title: '15. 注意事项',
     bullets: [
       '写操作入口由 edit-enabled 与登录态共同决定；游客只读时新增 / 编辑 / 删除 / 导入 / 导出入口隐藏。',
       '组件与页面靠 DOM id 协作（#board / #search / #btn* …），不要改这些 id。',
@@ -1134,6 +1210,7 @@ function formatDefault(v) {
 }
 
 function groupOf(name) {
+  if (/^loading/.test(name)) return '加载';
   if (/^export/.test(name) || name === 'showImport') return '导出 / 导入';
   if (/^showColumn/.test(name)) return '列头';
   if (/^(showNode|addAsk|nativeDrawer|detailFetcher)/.test(name)) return '节点';
@@ -1146,7 +1223,7 @@ function groupOf(name) {
   return '其他';
 }
 
-const GROUP_ORDER = ['基础', '交互 / 基础', '工具栏 / 面板', '列头', '节点', '连线', '主题', '页头 / 页尾', '导出 / 导入', '其他'];
+const GROUP_ORDER = ['基础', '交互 / 基础', '工具栏 / 面板', '列头', '节点', '连线', '主题', '页头 / 页尾', '加载', '导出 / 导入', '其他'];
 
 export default {
   name: 'ApiPanel',

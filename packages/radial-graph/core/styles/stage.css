@@ -68,10 +68,10 @@
 .radial-graph .ctrl-cap i{font-size:clamp(7px,.48vw,9px);color:var(--txt3);font-style:normal;letter-spacing:.4px}
 /* 卡片内的一句话说明：说明这一组设置是做什么的 */
 .radial-graph .ctrl-desc{margin:0;font-size:clamp(10px,.58vw,11.5px);line-height:1.5;color:var(--txt3)}
-/* 控件行：行标签 + 分段按钮 / 输入框，放不下自动换行 */
-/* 控件行不折行：label 与设置保持同一行；卡片太窄时该行自身横向滚动兜底 */
-.radial-graph .ctrl-body{display:flex;flex-wrap:nowrap;align-items:center;gap:8px;overflow-x:auto}
-.radial-graph .ctrl-row{display:flex;align-items:center;flex-wrap:nowrap;gap:8px;width:100%;overflow-x:auto}
+/* 控件行：行标签 + 分段按钮 / 输入框；一行放不下时整体换行，不再横向截断 */
+/* 多个 .ui-row 设为 width:100%，在 wrap 容器里各占一行（「节点操作」等长列表） */
+.radial-graph .ctrl-body{display:flex;flex-wrap:wrap;align-items:center;gap:8px;overflow:visible}
+.radial-graph .ctrl-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px;width:100%}
 .radial-graph .ctrl-label{flex:none;min-width:56px;font-size:clamp(10px,.6vw,11.5px);font-weight:700;color:var(--txt2)}
 /* 联动分组：左侧引导线表示「属于上方开关」；依赖不满足时整组变灰并显示依赖说明 */
 .radial-graph .ctrl-sub{display:flex;flex-direction:column;gap:8px;padding-left:10px;
@@ -83,14 +83,59 @@
 .radial-graph .ctrl-panel > #btnPlay{grid-column:1 / -1;justify-self:end;margin-top:2px}
 /* 设置弹窗容器：标题栏固定在上，设置内容区单独滚动 */
 .radial-graph .modal .box.ctrl-modal-box{padding:0;display:flex;flex-direction:column;max-height:calc(100vh - 96px);overflow:hidden}
+.radial-graph .modal .box.ctrl-modal-box.ctrl-modal-wide{width:min(1320px,calc(100vw - 16px))}
 .radial-graph .modal .box.ctrl-modal-box .mh{flex:none;padding:16px 24px 12px;border-bottom:1px solid var(--line);background:rgba(248,252,255,.98)}
 .radial-graph .modal .box.ctrl-modal-box .ctrl-panel{flex:1;min-height:0;overflow:auto;padding:14px 24px 20px}
+/* 分类页签：左侧导航 + 右侧设置内容；页签用 data-tab 显隐（DOM 一直存在，引擎仍按 id 绑定） */
+.radial-graph .ctrl-shell{display:flex;flex:1;min-height:0}
+.radial-graph .ctrl-nav{flex:none;width:132px;display:flex;flex-direction:column;gap:3px;padding:12px 10px;
+  overflow:auto;border-right:1px solid var(--line);background:rgba(248,252,255,.72)}
+.radial-graph .ctrl-nav button{height:30px;padding:0 10px;border-radius:8px;text-align:left;
+  font-size:12px;font-weight:700;color:var(--txt2);background:transparent;transition:.15s;white-space:nowrap}
+.radial-graph .ctrl-nav button:hover{background:rgba(75,129,255,.08);color:var(--blue)}
+.radial-graph .ctrl-nav button.on{background:linear-gradient(180deg,#7aa3ff,#3a6fe6);color:#fff;
+  box-shadow:0 4px 12px rgba(58,111,230,.24)}
+.radial-graph .ctrl-shell > .ctrl-panel{flex:1;min-width:0}
+.radial-graph .ctrl-panel[data-tab] > [data-tab]{display:none}
+.radial-graph .ctrl-panel[data-tab="layout"] > [data-tab~="layout"],
+.radial-graph .ctrl-panel[data-tab="nodes"] > [data-tab~="nodes"],
+.radial-graph .ctrl-panel[data-tab="wires"] > [data-tab~="wires"],
+.radial-graph .ctrl-panel[data-tab="trains"] > [data-tab~="trains"],
+.radial-graph .ctrl-panel[data-tab="core"] > [data-tab~="core"],
+.radial-graph .ctrl-panel[data-tab="ui"] > [data-tab~="ui"],
+.radial-graph .ctrl-panel[data-tab="theme"] > [data-tab~="theme"],
+.radial-graph .ctrl-panel[data-tab="export"] > [data-tab~="export"],
+.radial-graph .ctrl-panel[data-tab="loading"] > [data-tab~="loading"]{display:flex}
+.radial-graph .ctrl-foot{flex:none;display:flex;justify-content:flex-end;padding:10px 24px;
+  border-top:1px solid var(--line);background:rgba(248,252,255,.98)}
+/* 「界面 / 主题 / 导出 / 加载」页签的新控件行 */
+.radial-graph .ctrl-body.ui-rows{flex-direction:column;align-items:stretch;gap:3px;overflow:visible}
+.radial-graph .ui-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px;width:100%;padding:3px 0}
+.radial-graph .ui-name{min-width:92px;font-size:11.5px;font-weight:700;color:var(--txt2)}
+.radial-graph .ui-prop{font-family:'JetBrains Mono',Consolas,monospace;font-size:10px;color:var(--txt3);
+  background:rgba(75,129,255,.06);padding:1px 5px;border-radius:4px}
+.radial-graph .ctrl-lock{font-size:10.5px;line-height:1.4;color:#d98a1f;background:rgba(217,138,31,.08);
+  border:1px solid rgba(217,138,31,.22);border-radius:6px;padding:2px 7px}
+.radial-graph .ctrl-note{margin:0;font-size:10.5px;line-height:1.5;color:var(--txt3)}
+.radial-graph .ctrl-text{flex:1;min-width:120px;width:auto}
+.radial-graph .ctrl-select{width:auto;min-width:96px}
+.radial-graph .ctrl-reset{flex:none;align-self:flex-end;height:26px;padding:0 12px;border-radius:7px;
+  border:1px solid rgba(75,129,255,.25);background:#f5f9ff;color:#2f6fe4;font-size:11px;font-weight:700;cursor:pointer}
+.radial-graph .ctrl-reset:hover{background:#e9f1ff}
+/* 「加载」页签：按当前配置播放一次加载过程，便于即时检查样式 / 文案 */
+.radial-graph .ctrl-preview{flex:none;height:26px;padding:0 12px;border-radius:7px;border:1px solid #0052d9;
+  background:#0052d9;color:#fff;font-size:11px;font-weight:700;cursor:pointer;transition:background .15s}
+.radial-graph .ctrl-preview:hover{background:#0049c2}
+.radial-graph .ctrl-preview:disabled{opacity:.45;cursor:not-allowed}
+.radial-graph .ui-check{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--txt2)}
+.radial-graph .ui-check input{accent-color:var(--blue)}
+.radial-graph .ui-unit{font-size:10px;color:var(--txt3)}
 /* 设置弹窗分区标题：整行占满，分区名 + 一句话说明 */
 .radial-graph .ctrl-section{grid-column:1 / -1;display:flex;align-items:baseline;gap:10px;
   margin:clamp(6px,1vh,12px) 2px 0;padding:0 4px 5px;border-bottom:1px dashed var(--line)}
 .radial-graph .ctrl-section b{font-size:clamp(11px,.8vw,14px);font-weight:800;letter-spacing:.6px;color:var(--txt)}
 .radial-graph .ctrl-section i{font-style:normal;font-size:clamp(9px,.62vw,11px);color:var(--txt3)}
-.radial-graph .seg{display:inline-flex;flex:none;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:rgba(255,255,255,.5)}
+.radial-graph .seg{display:inline-flex;flex:none;flex-wrap:wrap;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:rgba(255,255,255,.5)}
 .radial-graph .seg button{height:clamp(20px,2.4vh,26px);padding:0 clamp(6px,.55vw,10px);font-size:clamp(8px,.55vw,11px);
   font-weight:700;color:var(--txt2);border:0;border-right:1px solid var(--line);background:transparent;transition:.16s;white-space:nowrap}
 .radial-graph .seg button:last-child{border-right:0}
@@ -163,7 +208,7 @@
 .radial-graph .stage-search[data-vpos="top"] .search-panel{top:calc(100% + 10px);bottom:auto}
 
 /* ---------- 设置弹窗：位置行 / 按钮显隐 ---------- */
-.radial-graph .ctrl-box .pos-row{display:flex;align-items:center;flex-wrap:nowrap;gap:6px;width:100%;overflow-x:auto}
+.radial-graph .ctrl-box .pos-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px;width:100%}
 .radial-graph .ctrl-box .pos-row>span{min-width:74px;color:var(--txt2);font-size:clamp(10px,.66vw,12px);font-weight:700}
 .radial-graph .ctrl-box .pos-row .nw-input{width:62px}
 .radial-graph #btnVisModes{flex-wrap:wrap;height:auto;row-gap:4px}
@@ -171,7 +216,7 @@
 /* ---------- 按钮级显隐（设置面板；页面 props=false 时由 v-show 另外隐藏） ---------- */
 .radial-graph .stage.rg-hide-legend #btnLegend,
 .radial-graph .stage.rg-hide-bird #btnBird,
-.radial-graph .stage.rg-hide-export #btnExport,
+.radial-graph .stage.rg-hide-export #rgBtnExport,
 .radial-graph .stage.rg-hide-import #btnImport,
 .radial-graph .stage.rg-hide-settings #btnSetting,
 .radial-graph .stage.rg-hide-full #btnFull,

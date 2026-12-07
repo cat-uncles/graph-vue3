@@ -511,6 +511,23 @@ export function startEngine(options) {
   pendingGraphData = null;
   const opts = options || {};
   const onReady = typeof opts.onReady === 'function' ? opts.onReady : null;
+  /*
+   * 构建进度回调（Vue 加载层用）：percent 0–100（纯渲染构建），phase 见下，detail 附节点/列进度。
+   * 只按整数百分比节流上报（最多约 100 次）；回调异常绝不影响构建。
+   */
+  const onBuildProgress = typeof opts.onBuildProgress === 'function' ? opts.onBuildProgress : null;
+  let lastBuildPercent = -1;
+  function reportBuild(percent, phase, detail) {
+    if (!onBuildProgress) return;
+    try {
+      const p = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
+      if (p === lastBuildPercent && phase !== 'done') return;
+      lastBuildPercent = p;
+      onBuildProgress({ percent: p, phase: phase, detail: detail || null });
+    } catch (e) {
+      /* 进度回调异常不能打断构建 */
+    }
+  }
   const cols = Array.isArray(opts.cols) ? opts.cols : [];
   const boardEl = $('#board');
   if (!boardEl || !cols.length) {
@@ -603,7 +620,9 @@ export function startEngine(options) {
 
   readBR();
   resizeCanvas();
+  reportBuild(0, 'prepare');
   buildTextures();
+  reportBuild(15, 'prepare');
   /*
    * 渐进式构建（压测页通过 ctrl.progressiveBuild 开启）：
    * 关系按「相邻列」分块、节点按「列」分块，每块之间 setTimeout 让出主线程，
@@ -620,16 +639,20 @@ export function startEngine(options) {
     startProgressiveBuild();
   } else {
     buildRelations();
+    reportBuild(45, 'relations');
     recalc();
+    reportBuild(85, 'layout');
     fitColsZoom();
     // 首屏纹理预热（挂载阶段、画面尚未出现）：避免第一帧逐张烘焙造成启动卡顿
     warmVisibleTextures();
+    reportBuild(96, 'textures');
     bindToolbar();
     bindInteraction();
     applyBgMode();
     updatePlayBtn();
     // 首帧先画出来，再通知页面收遮罩（见 drawFirstFrame 注释）
     drawFirstFrame();
+    reportBuild(100, 'done');
     if (onReady) setTimeout(() => { if (S.alive && onReady) onReady(); }, 0);
   }
 
@@ -637,12 +660,24 @@ export function startEngine(options) {
   function startProgressiveBuild() {
     measureSceneInputs();
     const vis = beginRelationsBuild();
+    /* 进度权重：关系 15→30，节点 30→95，收尾 98，完成 100（buildTextures 已上报 15） */
+    const relTotal = vis ? Math.max(1, vis.length - 1) : 1;
+    let relDone = 0;
+    let totalNodes = 0;
+    for (let i = 0; i < COLS.length; i += 1) {
+      totalNodes += (COLS[i] && Array.isArray(COLS[i].items)) ? COLS[i].items.length : 0;
+    }
+    totalNodes = Math.max(1, totalNodes);
+    let nodesDone = 0;
+    reportBuild(15, 'relations', { done: 0, total: relTotal });
     let gap = 0;
     function stepGaps() {
       if (!S.alive) { S.progressiveBuildRunning = false; return; }
       if (vis && gap < vis.length - 1) {
         buildRelationsGap(vis[gap], vis[gap + 1]);
         gap += 1;
+        relDone += 1;
+        reportBuild(15 + Math.round(15 * relDone / relTotal), 'relations', { done: relDone, total: relTotal });
         yieldMain().then(stepGaps);
         return;
       }
@@ -650,6 +685,7 @@ export function startEngine(options) {
       measureListContent();
       buildLabels();
       beginNodesBuild();
+      reportBuild(30, 'nodes', { done: 0, total: totalNodes, column: 1, columns: COLS.length });
       let ci = 0;
       let colPlan = null;
       let colK = 0;
@@ -660,7 +696,14 @@ export function startEngine(options) {
           if (!colPlan) { colPlan = beginColumnBuild(ci); colK = 0; }
           const end = Math.min(colPlan.n, colK + NODE_BUILD_CHUNK);
           appendColumnBuild(colPlan, colK, end);
+          nodesDone += end - colK;
           colK = end;
+          reportBuild(30 + Math.min(65, Math.round(65 * nodesDone / totalNodes)), 'nodes', {
+            done: nodesDone,
+            total: totalNodes,
+            column: ci + 1,
+            columns: COLS.length
+          });
           if (colK < colPlan.n) { yieldMain().then(stepColumns); return; }
           finishColumnBuild(colPlan);
           colPlan = null;
@@ -672,8 +715,10 @@ export function startEngine(options) {
         buildTrains();
         finalizeView();
         warmVisibleTextures();
+        reportBuild(98, 'textures');
         S.progressiveBuildRunning = false;
         drawFirstFrame(); // 先画首帧，再收遮罩
+        reportBuild(100, 'done');
         S.rafId = requestAnimationFrame(frame);
         if (onReady) onReady();
       }
@@ -770,6 +815,12 @@ export function startEngine(options) {
     if (typeof next.dragEnabled === 'boolean') S.OPTIONS.dragEnabled = next.dragEnabled;
     if (typeof next.wheelEnabled === 'boolean') S.OPTIONS.wheelEnabled = next.wheelEnabled;
     if (typeof next.zoomEnabled === 'boolean') S.OPTIONS.zoomEnabled = next.zoomEnabled;
+    /* 搜索栏运行期显隐（设置面板「界面」页签）：显隐会改变占位 / 让位，需要重新量画板 */
+    if (typeof next.searchVisible === 'boolean' && S.OPTIONS.searchVisible !== next.searchVisible) {
+      S.OPTIONS.searchVisible = next.searchVisible;
+      // 渐进式构建期间不重排（否则会和分帧构建抢同一份列/节点状态）
+      if (typeof S.recalcFn === 'function' && !S.progressiveBuildRunning) S.recalcFn();
+    }
     if (Array.isArray(next.wireDeleteExclude)) S.OPTIONS.wireDeleteExclude = next.wireDeleteExclude.map(String);
     // 页面 watcher 每次都会传全部开关，只有列头三段按钮的**值**真的变了才需要重烘「列头同宽」的卡片
     let columnBtnsChanged = false;
@@ -886,6 +937,7 @@ export function startEngine(options) {
       loop: c.loop,
       items: Array.isArray(c.items) ? c.items.slice() : [],
       relNext: Array.isArray(c.relNext) ? c.relNext.map(a => (Array.isArray(a) ? a.slice() : [])) : [],
+      relPrev: Array.isArray(c.relPrev) ? c.relPrev.map(a => (Array.isArray(a) ? a.slice() : [])) : [],
       coreLinks: Array.isArray(c.coreLinks) ? c.coreLinks.slice() : []
     }));
   }
@@ -924,6 +976,7 @@ export function startEngine(options) {
           loop: c.loop,
           items: idxs.map(ii => c.items[ii]),
           relNext: idxs.map(() => []),
+          relPrev: idxs.map(() => []),
           coreLinks: []
         }
       };
@@ -935,8 +988,13 @@ export function startEngine(options) {
     for (const rel of S.relations || []) {
       const a = newIndex.get(rel.a);
       const b = newIndex.get(rel.b);
-      if (!a || !b || b.ci !== a.ci + 1) continue;
-      kept[a.ci].col.relNext[a.i].push(b.i);
+      if (!a || !b) continue;
+      /* 自然方向：ltr a 左列 → b 右列；rtl a 右列 → b 左列 */
+      if ((rel.dir || 'ltr') === 'rtl') {
+        if (a.ci === b.ci + 1) kept[a.ci].col.relPrev[a.i].push(b.i);
+      } else if (b.ci === a.ci + 1) {
+        kept[a.ci].col.relNext[a.i].push(b.i);
+      }
     }
     return { cols: kept.map(entry => entry.col), counts: {} };
   }
@@ -1394,5 +1452,5 @@ export function startEngine(options) {
     if (S.alive && typeof S.recalcFn === 'function') S.recalcFn(); // 条带有无 → 内容区上下内缩变化
   }
 
-  return { stop, setInteractionOptions, setGraphData, clearSelection, openNodeDrawer, setTheme, setCoreTexts, getView, setView, resetView: () => fitColsZoom(), setPageBarItems, getCanvas: () => S.canvas, getLiveGraphData, beginExportRender, renderFullGraphPages, renderFullGraphSvg, exportGraph: exportGraphJson, importGraph: pickGraphFile, toggleFullscreen, toggleColumn, setColumnVisible, getHiddenCols, getColumnColors };
+  return { stop, setInteractionOptions, setGraphData, clearSelection, openNodeDrawer, setTheme, setCoreTexts, getView, setView, resetView: () => fitColsZoom(), setPageBarItems, getCtrlOptions: () => Object.assign({}, S.CTRL), getCanvas: () => S.canvas, getLiveGraphData, beginExportRender, renderFullGraphPages, renderFullGraphSvg, exportGraph: exportGraphJson, importGraph: pickGraphFile, toggleFullscreen, toggleColumn, setColumnVisible, getHiddenCols, getColumnColors, isBuilding: () => !!S.progressiveBuildRunning };
 }
