@@ -9,7 +9,7 @@
  */
 import { S, COLS, NW, baseCardWidth, baseCardHeight, isWireDeleteExcluded } from './state';
 import { columnAt } from '../theme';
-import { buildRelations, forEachVisibleRelation } from './relations';
+import { buildRelations, forEachVisibleRelation, nodeIdOfKey } from './relations';
 import { DISPLAY_TEXTS } from '../config/displayTexts';
 import { $, on } from './dom';
 import {
@@ -39,11 +39,16 @@ function parentsOf(key) {
   const seen = new Set();
   const nbrs = S.adjacency && S.adjacency.get(key);
   if (!nbrs) return out;
-  const ci = colOfKey(key);
   nbrs.forEach((n) => {
-    if (seen.has(n) || colOfKey(n) >= ci) return;
-    seen.add(n);
-    out.push(n);
+    if (seen.has(n)) return;
+    // 按边方向判定：n→key 为父；无向边（both）两个方向都认
+    const fwd = S.relMap && S.relMap.get(key + '>' + n); // key→n
+    const bwd = S.relMap && S.relMap.get(n + '>' + key); // n→key
+    // 父：存在 n→key；或 key→n 是无向边
+    if (bwd || (fwd && fwd.both)) {
+      seen.add(n);
+      out.push(n);
+    }
   });
   return out;
 }
@@ -53,11 +58,15 @@ function childrenOf(key) {
   const seen = new Set();
   const nbrs = S.adjacency && S.adjacency.get(key);
   if (!nbrs) return out;
-  const ci = colOfKey(key);
   nbrs.forEach((n) => {
-    if (seen.has(n) || colOfKey(n) <= ci) return;
-    seen.add(n);
-    out.push(n);
+    if (seen.has(n)) return;
+    const fwd = S.relMap && S.relMap.get(key + '>' + n); // key→n
+    const bwd = S.relMap && S.relMap.get(n + '>' + key); // n→key
+    // 子：存在 key→n；或 n→key 是无向边
+    if (fwd || (bwd && bwd.both)) {
+      seen.add(n);
+      out.push(n);
+    }
   });
   return out;
 }
@@ -745,7 +754,11 @@ function confirmWireDelete() {
   if (!st) return;
   const rel = S.relMap && S.relMap.get(st.key);
   const relKind = (rel && rel.kind) || (st.a.indexOf('core') === 0 ? 'core' : 'normal');
-  S.removedRels.add(st.key);
+  const fromId = rel && rel.fromId != null ? rel.fromId : (S.keyId && S.keyId.get(st.a));
+  const toId = rel && rel.toId != null ? rel.toId : (S.keyId && S.keyId.get(st.b));
+  // 取消记录按 node.id 对（与 S.links 同口径）；缺 id 时回退位置 key
+  const removeKey = (fromId != null && toId != null) ? (fromId + '>' + toId) : st.key;
+  S.removedRels.add(removeKey);
   buildRelations();
   // 取消高亮：按新关系重算 → 不再关联的节点退出高亮集合（专注模式下随之隐藏）
   // 保留高亮：activeKeys 原样保留，关系消失但节点仍高亮；下次点击节点会按新关系重算
@@ -755,12 +768,14 @@ function confirmWireDelete() {
   // 页面接管落库时不再提示「已取消关联」，由页面的成功/失败提示负责
   if (S.ACTIONS.onWireDelete) {
     S.ACTIONS.onWireDelete({
+      from: fromId != null ? fromId : st.a,
+      to: toId != null ? toId : st.b,
       aKey: st.a,
       bKey: st.b,
       fromCi: colOfKey(st.a),
       toCi: colOfKey(st.b),
       kind: relKind,
-      direction: (rel && rel.dir) || 'ltr'
+      direction: (rel && rel.both) ? 'both' : ((rel && rel.dir) || 'ltr')
     });
   } else {
     toast(DISPLAY_TEXTS.wireDelete.done);
@@ -845,40 +860,39 @@ function anyPortAt(gx, gy) {
   return best;
 }
 
-/** 拖拽中的目标端口：只取下一级**可见**列的节点，阈值 12K。 */
+/** 拖拽中的目标端口：任意可见节点（≠源）最近端口，阈值 12K。 */
 function targetPortAt(gx, gy) {
   const d = S.wireDrag;
   if (!d) return '';
   let best = '';
   let bd = 12 * S.K;
-  const targetSide = d.dir === 'rtl' ? 'right' : 'left';
-  keysOfCol(d.targetCi).forEach(k => {
+  const viewTop = toWorldY(0);
+  const viewBottom = toWorldY(S.BR.fullHeight || S.BR.height);
+  S.posMap.forEach((arr, k) => {
     if (k === d.fromKey) return; // 不能自己连自己
-    const p = portPosOf(k, targetSide);
+    const p = visiblePos(k);
     if (!p) return;
-    const dist = Math.hypot(gx - p[0], gy - p[1]);
-    if (dist < bd) {
-      bd = dist;
-      best = k;
-    }
+    if (p.y + (p.h || 0) < viewTop - 16 * S.K || p.y > viewBottom + 16 * S.K) return;
+    ['left', 'right'].forEach((side) => {
+      const pp = portPoint(p, k, side);
+      const dist = Math.hypot(gx - pp[0], gy - pp[1]);
+      if (dist < bd) {
+        bd = dist;
+        best = k;
+      }
+    });
   });
   return best;
 }
 
-/** 开始从源端口拖出连线。 */
+/** 开始从源端口拖出连线（任意图：目标可以是任意可见节点）。 */
 function beginWireDrag(key, gx, gy, edge) {
   const fromEdge = edge === 'left' ? 'left' : 'right';
   const dir = key.indexOf('core') === 0 ? 'ltr' : (fromEdge === 'left' ? 'rtl' : 'ltr');
-  const targetCi = dir === 'rtl' ? prevVisibleColOf(key) : nextVisibleColOf(key);
-  if (targetCi < 0) {
-    toast(dir === 'rtl' ? DISPLAY_TEXTS.wireCreate.noPrev : DISPLAY_TEXTS.wireCreate.noNext);
-    return;
-  }
   const p = portPosOf(key, fromEdge);
   S.wireDrag = {
     fromKey: key,
-    fromCi: colOfKey(key),
-    targetCi: targetCi,
+    fromId: nodeIdOfKey(key),
     dir: dir,
     edge: fromEdge,
     sx: p ? p[0] : gx,
@@ -901,7 +915,7 @@ function updateWireDrag(e) {
   let over = targetPortAt(d.cx, d.cy);
   if (!over) {
     const node = pickNode(d.cx, d.cy);
-    if (node && node.key !== d.fromKey && colOfKey(node.key) === d.targetCi) over = node.key;
+    if (node && node.key !== d.fromKey) over = node.key;
   }
   d.overKey = over;
 }
@@ -929,35 +943,52 @@ function finishWireDrag() {
     return;
   }
   /*
-   * 关系按「源 → 目标」存放：ltr 左→右，rtl 右→左；relNext / relPrev 分别承载。
-   * 拖拽起点 key 就是 fromKey，落点就是 toKey。
+   * 新关系模型：边按 node.id 存（S.extraRels）。任意图允许连到任意节点，
+   * 方向仅影响视觉端口（按两列相对位置定 ltr/rtl），拓扑本身不限制。
    */
-  const dir = d.dir || 'ltr';
   const aKey = d.fromKey;
   const bKey = b;
-  if (S.relations.some(r => r.a === aKey && r.b === bKey)) {
+  const fromId = d.fromId || nodeIdOfKey(aKey);
+  const toId = nodeIdOfKey(bKey);
+  if (!fromId || !toId || String(fromId) === String(toId)) {
+    toast(DISPLAY_TEXTS.wireCreate.self);
+    return;
+  }
+  const fromCi = colOfKey(aKey);
+  const toCi = colOfKey(bKey);
+  const dir = (fromCi >= 0 && toCi >= 0 && toCi < fromCi) ? 'rtl' : 'ltr';
+  const kind = String(fromId) === 'core:0' ? 'core' : 'normal';
+  // 已存在（含无向反向）
+  const exists = (S.links || []).concat(S.extraRels || []).some((l) => {
+    const f = String(l.from);
+    const t = String(l.to);
+    if (f === String(fromId) && t === String(toId)) return true;
+    return l.dir === 'both' && f === String(toId) && t === String(fromId);
+  });
+  if (exists) {
     toast(DISPLAY_TEXTS.wireCreate.exists);
     return;
   }
-  // 取消过的关联重新拉上：从 removedRels 里删掉，否则 buildRelations 会继续跳过
-  S.removedRels.delete(aKey + '>' + bKey);
-  if (!S.extraRels.some(e => e && e.a === aKey && e.b === bKey)) {
-    S.extraRels.push({ a: aKey, b: bKey, kind: aKey.indexOf('core') === 0 ? 'core' : 'normal', dir: dir });
+  // 取消过的关联重新拉上：从 removedRels 里删掉（id 对），否则 buildRelations 会继续跳过
+  S.removedRels.delete(fromId + '>' + toId);
+  S.removedRels.delete(toId + '>' + fromId);
+  if (!(S.extraRels || []).some(e => e && String(e.from) === String(fromId) && String(e.to) === String(toId))) {
+    S.extraRels.push({ from: fromId, to: toId, dir: dir, kind: kind });
   }
   buildRelations();
   refreshHighlight(); // 关系变了，按当前选中节点重算高亮
   S.focusSig = ''; // 关联集合可能变化 → 下一帧重建专注布局
-  // 通知页面把新关联落库（页面按两列实体类型调用对应保存接口）；
-  // 页面已接管时不再提示「已添加关联」，由页面的保存成功/失败提示负责。
+  // 通知页面把新关联落库（from/to 为 node.id；fromKey/toKey 为位置 key，兼容旧消费方）
   if (S.ACTIONS.onWireCreate) {
     S.ACTIONS.onWireCreate({
+      from: fromId,
+      to: toId,
       fromKey: aKey,
       toKey: bKey,
-      fromCi: colOfKey(aKey),
-      toCi: colOfKey(bKey),
+      fromCi: fromCi,
+      toCi: toCi,
       direction: dir,
-      visualFromKey: aKey,
-      visualToKey: bKey
+      kind: kind
     });
   } else {
     toast(DISPLAY_TEXTS.wireCreate.added);
@@ -990,6 +1021,7 @@ export function bindInteraction() {
   canvas.addEventListener('pointermove', e => {
     S.needFrame = true; // 脏渲染：交互输入强制下一帧重绘
     S.inputFrame = true; // 悬停签名没变时 drawFrame 会跳过重绘
+    S.interactUntil = performance.now() + 220; // 高 DPI 交互期降分辨率（见 drawFrame）
     S.hoverPortKey = ''; // 每次移动先清空，命中源端口时再置（避免各提前 return 分支留下残影）
     if (S.wireDrag) return; // 端口拖拽中：由窗口级处理器更新预览
     if (S.panDrag) {
@@ -1292,6 +1324,7 @@ export function bindInteraction() {
     e => {
       e.preventDefault();
       S.needFrame = true;
+      S.interactUntil = performance.now() + 220; // 高 DPI 交互期降分辨率
       closeColFilter(); // 滚轮 = 视图/列滚动，收起筛选面板
       const r = canvas.getBoundingClientRect();
       const mx = e.clientX - r.left;
@@ -1400,10 +1433,20 @@ export function toggleFullscreen() {
 }
 
 export function exportGraphJson() {
-  const data = {
-    exportedAt: new Date().toISOString(),
-    cols: COLS.map(c => ({ id: c.id, name: c.name, type: c.type, speed: c.speed, items: c.items }))
-  };
+  const columns = COLS.map(c => ({ id: c.id, name: c.name, type: c.type, speed: c.speed, loop: c.loop, cardWidth: c.cardWidth }));
+  const nodes = [];
+  for (let ci = 0; ci < COLS.length; ci += 1) {
+    const c = COLS[ci];
+    const items = Array.isArray(c.items) ? c.items : [];
+    const colRef = c.id != null ? c.id : ci;
+    for (let ii = 0; ii < items.length; ii += 1) {
+      const node = items[ii];
+      if (!node) continue;
+      nodes.push(node.column == null && node.ci == null ? Object.assign({}, node, { column: colRef }) : node);
+    }
+  }
+  const links = (S.links || []).map(l => ({ from: l.from, to: l.to, dir: l.dir, kind: l.kind }));
+  const data = { exportedAt: new Date().toISOString(), columns, nodes, links };
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -1416,16 +1459,19 @@ export function exportGraphJson() {
   toast('已导出当前图谱数据（JSON）');
 }
 
-/** 标准化导入的列：缺字段时给默认值，避免渲染崩溃 */
-function normalizeImportedCols(cols) {
-  const types = ['point', 'task', 'path'];
-  return cols.map((c, i) => ({
-    id: c.id || 'col' + i,
-    name: c.name || '第' + (i + 1) + '列',
-    type: c.type || types[i % 3],
-    speed: typeof c.speed === 'number' ? c.speed : 1,
-    items: Array.isArray(c.items) ? c.items : []
-  }));
+/** 校验并标准化导入图谱：{ columns?, nodes, links }。旧 {cols} 格式不再支持。 */
+function normalizeImportedGraph(parsed) {
+  if (parsed && Array.isArray(parsed.cols)) {
+    throw new Error('旧格式（{ cols }）已不再支持，请使用 { nodes, links }');
+  }
+  if (!parsed || !Array.isArray(parsed.nodes) || !parsed.nodes.length) {
+    throw new Error('数据格式不符：需要 { nodes, links }');
+  }
+  return {
+    columns: Array.isArray(parsed.columns) ? parsed.columns : undefined,
+    nodes: parsed.nodes,
+    links: Array.isArray(parsed.links) ? parsed.links : []
+  };
 }
 
 /** 读取导入文件并交给页面（Vue 通过 onGraphImport 更新 graphData） */
@@ -1433,13 +1479,19 @@ function importGraphFile(file) {
   const reader = new FileReader();
   reader.onload = () => {
     try {
-      const parsed = JSON.parse(String(reader.result || ''));
-      const cols = Array.isArray(parsed) ? parsed : parsed && parsed.cols;
-      if (!Array.isArray(cols) || !cols.length || !cols.every(c => c && Array.isArray(c.items))) {
-        throw new Error('数据格式不符');
+      let parsed = JSON.parse(String(reader.result || ''));
+      if (parsed && Array.isArray(parsed.cols)) {
+        throw new Error('旧格式（{ cols }）已不再支持，请使用 { nodes, links }');
       }
-      const normalized = normalizeImportedCols(cols);
-      if (S.ACTIONS.onGraphImport) S.ACTIONS.onGraphImport({ cols: normalized });
+      if (Array.isArray(parsed)) {
+        // 裸数组：元素带 items 说明是旧的列数组，拒绝；否则当作 nodes 列表
+        if (parsed.length && parsed[0] && Array.isArray(parsed[0].items)) {
+          throw new Error('旧格式（列数组）已不再支持，请使用 { nodes, links }');
+        }
+        parsed = { nodes: parsed };
+      }
+      const graph = normalizeImportedGraph(parsed);
+      if (S.ACTIONS.onGraphImport) S.ACTIONS.onGraphImport(graph);
       else toast('导入已解析，但当前页面未接入数据更新');
     } catch (err) {
       toast('导入失败：' + ((err && err.message) || err));
@@ -2421,18 +2473,15 @@ function pageBarWorldSpan() {
 
 function birdMap(cv, view) {
   const b = birdBounds();
-  // 映射范围固定为「节点包围盒 + 外边距」，**不再并入当前视口**：
-  // 以前把视口算进映射范围，拖动视口框时映射会跟着变（框追不上指针，往上拖会卡住不动）。
-  // 页头 / 页尾画在内容上方 / 下方，映射范围要覆盖到条带，保证它们也在小地图里显示。
-  const span = pageBarWorldSpan();
+  // 映射范围只取「节点内容包围盒 + 外边距」，**不并入视口、也不并入页头/页尾总览条**：
+  // 页头 / 页尾贴着视口上下沿，世界位置随平移缩放变，若算进映射范围会让整张地图每帧抖动
+  // （观感：页头页尾小地图里「一直在动」，视口框尺寸也被带偏）。小地图只表达图内容本身。
   const mx = Math.max(24, (b.x1 - b.x0) * 0.05);
   const my = Math.max(24, (b.y1 - b.y0) * 0.05);
   const x0 = b.x0 - mx;
-  const topY = span.headerTop == null ? b.y0 : Math.min(b.y0, span.headerTop - 6);
-  const botY = span.footerTop == null ? b.y1 : Math.max(b.y1, span.footerTop + span.hH + 6);
-  const y0 = topY - my;
+  const y0 = b.y0 - my;
   const x1 = b.x1 + mx;
-  const y1 = botY + my;
+  const y1 = b.y1 + my;
   const rw = Math.max(1, x1 - x0);
   const rh = Math.max(1, y1 - y0);
   const availW = Math.max(1, cv.clientWidth - BIRD_PAD * 2);
@@ -2604,26 +2653,29 @@ export function drawBirdView() {
   ctx.lineWidth = 1.5;
   ctx.fillRect(fx, fy, fs.w, fs.h);
   ctx.strokeRect(fx, fy, fs.w, fs.h);
-  // 页头 / 页尾总览条：画在最上层（与实际画面一致：浅蓝圆角条，横跨列带），
-  // 避免被视口框的描边盖住、看不太出来。
+  // 页头 / 页尾总览条：固定吸附在小地图内容区的顶 / 底边（不再跟实时世界坐标走），
+  // 既始终可见、又不会随平移缩放「一直在动」；样式与主画布一致（浅蓝圆角条）。
   {
     const span = pageBarWorldSpan();
-    let bx0 = null;
-    let bx1 = null;
-    for (let ci = 0; ci < COLS.length; ci += 1) {
-      if (S.hiddenCols.has(ci)) continue;
-      const hd = S.headRects[ci];
-      if (!hd || !hd.w) continue;
-      if (bx0 == null || hd.x < bx0) bx0 = hd.x;
-      if (bx1 == null || hd.x + hd.w > bx1) bx1 = hd.x + hd.w;
-    }
-    if (bx0 != null && (span.headerTop != null || span.footerTop != null)) {
-      // 条带横跨列带：宽度用 sX 铺满、高度用 sY；最小高度取 4px，
-      // 否则全量展开（纵向压缩）下会退化成一条「空心小点」。
-      const bw = Math.max(3, (bx1 - bx0) * sX);
-      const bh = Math.max(4, span.hH * sY);
-      const paintBar = (wy) => {
-        birdRoundRect(ctx, X((bx0 + bx1) / 2) - bw / 2, Y(wy), bw, bh, bh / 2);
+    const hasH = span.headerTop != null;
+    const hasF = span.footerTop != null;
+    if (hasH || hasF) {
+      let bx0 = null;
+      let bx1 = null;
+      for (let ci = 0; ci < COLS.length; ci += 1) {
+        if (S.hiddenCols.has(ci)) continue;
+        const hd = S.headRects[ci];
+        if (!hd || !hd.w) continue;
+        if (bx0 == null || hd.x < bx0) bx0 = hd.x;
+        if (bx1 == null || hd.x + hd.w > bx1) bx1 = hd.x + hd.w;
+      }
+      const x0m = bx0 != null ? X(bx0) : BIRD_PAD;
+      const x1m = bx1 != null ? X(bx1) : cv.clientWidth - BIRD_PAD;
+      const bw = Math.max(3, x1m - x0m);
+      const bh = Math.max(4, Math.min(10, span.hH * sY));
+      const cx = (x0m + x1m) / 2;
+      const pill = (py) => {
+        birdRoundRect(ctx, cx - bw / 2, py, bw, bh, bh / 2);
         ctx.globalAlpha = 0.95;
         ctx.fillStyle = 'rgba(216,230,255,.98)';
         ctx.fill();
@@ -2632,8 +2684,8 @@ export function drawBirdView() {
         ctx.strokeStyle = 'rgba(75,129,255,.7)';
         ctx.stroke();
       };
-      if (span.headerTop != null) paintBar(span.headerTop);
-      if (span.footerTop != null) paintBar(span.footerTop);
+      if (hasH) pill(BIRD_PAD);
+      if (hasF) pill(cv.clientHeight - BIRD_PAD - bh);
     }
     ctx.globalAlpha = 1;
   }

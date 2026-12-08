@@ -278,8 +278,8 @@
             <div class="ctrl-row">
               <span class="ctrl-label">方向</span>
               <div id="wireDirModes" class="seg">
-                <button data-wiredir="ltr" :class="{ on: defaults.wireDirection !== 'both' }" title="默认：只允许左→右（relNext）">仅左 → 右</button>
-                <button data-wiredir="both" :class="{ on: defaults.wireDirection === 'both' }" title="同时允许左→右（relNext）+ 右→左（relPrev）；拖拽时右缘拖出=左→右，左缘拖出=右→左">双向 ← →</button>
+                <button data-wiredir="ltr" :class="{ on: defaults.wireDirection !== 'both' }" title="默认：只允许左→右">仅左 → 右</button>
+                <button data-wiredir="both" :class="{ on: defaults.wireDirection === 'both' }" title="双向：左右两端都可拖出连线">双向 ← →</button>
               </div>
             </div>
             <div class="ctrl-sub" data-dep="wire">

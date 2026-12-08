@@ -119,6 +119,11 @@
 - **实现**：`engine/index.js`（`renderFullGraphSvg / nextEngineFrame`）、`core/export/lib/png-stream.js`。
 - **迁移**：任何大图导出都建议分块 + 取消 + 流式压缩。
 
+### 9. id 邻接改造后的续航（本次升级）
+- **纹理共享键（关键回归）**：边改成按 node.id 全局存储后，压测/皮肤数据要为每个节点给唯一 `id`，节点不再是「整列复用一个 item 对象」。而纹理共享依赖 `itemsRepeated()`（扫描同列前 64 项是否同一对象）+ `NODE_TEX_SHARE`（WeakMap 按 item 身份）。若照旧按对象身份判定 → 共享失效 → **每节点各烘一张纹理**（10 万张），拖动直接卡死。做法：两者都改用缓存键 `cacheKeyOf(item)=item.__tpl||item`；demo 节点 `Object.assign`/`Object.create` 出唯一对象时把 `__tpl` 指回共享模板。结果：异形 1 万 `S.TEX≈30`、压测 1 万 `≈26`，内存回到低位。
+- **高 DPI 填充率（新的主要瓶颈）**：画布后备缓冲 = CSS 尺寸 × DPR，DPR=2 时像素翻 4 倍。实测（无头 Edge + CDP，deviceScaleFactor=2）连 60 节点「正常」页拖动都掉到 ~16fps（avg 60ms）。做法：**交互期降分辨率**——拖动 / 滚轮 / 缩放 / 鸟瞰拖动（或交互后 220ms 内）按 `DPR=1` 渲染，停止约 220ms 后自动恢复屏幕 DPR；仅 `devicePixelRatio>1.05` 时启用，100% 缩放不受影响，整图导出期间不降。实现：`index.js` 的 `renderFast` + `drawFrame` 判定 + `resizeCanvas`；`interaction.js` 的 pointermove/wheel 记 `S.interactUntil`。
+- **连线端口走向**：跨列一律左右缘，仅同列（列内）边走上下端口；同列判定用构建期存好的 `r.ciA/r.ciB`（不在每帧对 key 做正则）。避免相邻列上下错位时被误判成上下端口而绕出长曲线（既丑又增加填充量）。
+
 ---
 
 ## 四、分代演进（V1–V4）
@@ -129,6 +134,7 @@
 | V2 批量与降级 | 减少绘制调用 | Path2D 批量、LOD 色块 + 抽样、纹理共享、自适应预算 | `nodes.js`、`textures.js` |
 | V3 结构与缓存 | 减少每帧计算 | 可视带二分、几何/高度缓存、float32 局部坐标、脏渲染、输入信号比较、dt | `nodes.js`、`geometry.js`、`textures.js`、`index.js` |
 | V4 规模与渐进 | 冲 100 万 | 渐进构建 + MessageChannel、focus 按 key 索引、窗口化鸟瞰、rAF 合并 | `index.js`、`nodes.js`、`utils/yieldMain.js`、`interaction.js` |
+| V5 id 邻接适配 | 任意图 + 高 DPI | id 边表、纹理共享键改 `__tpl`、交互期降分辨率、连线端口走向 | `links.js`、`relations.js`、`textures.js`、`index.js`、`nodes.js` |
 
 > 仓库未维护优化版本号；上表按实现形态归纳（代码注释里的「旧实现/实测」可佐证多轮迭代）。
 
@@ -138,10 +144,10 @@
 
 | 文件 | 职责 |
 | --- | --- |
-| `engine/nodes.js` | 视口剔除、可视带二分、posMap、LOD 批绘/抽样/自适应预算、连线批量、float32 局部坐标、渐进构建节点部分、命中 |
-| `engine/textures.js` | 懒烘焙 + LRU、同内容共享、hover 预烘焙、卡片高度 WeakMap |
-| `engine/interaction.js` | 鸟瞰抽样/包围盒缓存/拖动 rAF 合并、窗口化鸟瞰、命中解耦、滚轮/拖动 |
-| `engine/index.js` | 脏渲染、dt 传参、渐进构建调度、导出分块渲染 |
+| `engine/nodes.js` | 视口剔除、可视带二分、posMap、LOD 批绘/抽样/自适应预算、连线批量/端口走向、float32 局部坐标、渐进构建节点部分、命中 |
+| `engine/textures.js` | 懒烘焙 + LRU、同内容共享（键 `item.__tpl||item`）、hover 预烘焙、卡片高度 WeakMap |
+| `engine/interaction.js` | 鸟瞰抽样/包围盒缓存/拖动 rAF 合并、窗口化鸟瞰、命中解耦、滚轮/拖动、记 `interactUntil`（高 DPI 交互期降分辨率） |
+| `engine/index.js` | 脏渲染、dt 传参、渐进构建调度、导出分块渲染、交互期降分辨率（`renderFast`） |
 | `engine/geometry.js` | GEOM_CACHE、contentTopY 签名缓存 |
 | `engine/relations.js` | adjacency / relMap / forEachVisibleRelation |
 | `engine/rails.js` | 轨道离屏画布 + 蒙版一次性合成、scratch 复用、只清轨道包围盒、列头背景图缓存 |
@@ -163,6 +169,9 @@
 | 连线逐条绘制 | 每帧 ~650 次 stroke → Path2D 合并后个位数 |
 | 10 万节点纹理 | 每卡一张离屏 canvas 约十几 GB → 懒烘焙 + LRU 后保留 256 张 |
 | 1 万异形（海报式）节点 | 同列复用 item ⇒ 仅约 20 张共享纹理；海报卡 1.5× 烘焙（普通卡 3×），长帧 p95 43 → 27ms；平均帧率与 10 万普通节点持平 |
+| id 邻接改造后纹理 | 节点变唯一对象后若仍按身份共享 → 每节点一张纹理；改用 `item.__tpl||item` 键后：异形 1 万 `S.TEX≈30`、压测 1 万 `≈26`，堆内存 ~59MB / ~22MB |
+| 高 DPI（DPR=2）拖动 · 正常 60 节点 | 交互期降分辨率前 avg ~60ms（≈16fps）→ 后 ~16.7ms（60fps）；松手 220ms 后 `S.DPR` 恢复 2 |
+| 高 DPI（DPR=2）拖动 · 压测 1 万 list（1.6 万连线） | 降分辨率后 avg 42ms → 24ms（约 40fps，剩余为 1.6 万连线本身的绘制量） |
 
 ---
 

@@ -30,39 +30,40 @@ const TYPE_TPL = [
  * @param {boolean} connect 是否生成连线
  * @param {number} fanout 单个节点的连出上限
  * @param {Function} [isCancelled]
- * @returns {Promise<{cols:Array, counts:{relations:number}}|null>}
+ * @returns {Promise<{columns:Array, nodes:Array, links:Array, counts:{relations:number}}|null>}
  */
 export async function makeStressCols(n, colsN, connect, fanout, isCancelled) {
   const per = Math.max(1, Math.floor(n / colsN));
   const fMax = Math.max(1, Math.floor(fanout) || 1);
   let relCount = 0;
-  const cols = [];
+  const columns = [];
+  const nodes = [];
   for (let ci = 0; ci < colsN; ci += 1) {
     if (isCancelled && isCancelled()) return null;
     const tpl = TYPE_TPL[ci % TYPE_TPL.length];
-    // 整列复用同一个 item 对象（引擎只读）。省掉 N 个对象分配，
-    // 也让 nodeCardHeight 的 WeakMap 缓存能覆盖整列（否则 100 万次文字测量要十几秒）。
+    // 整列共享模板对象：节点用原型继承模板字段 + 自己的 id/column，__tpl 指回模板让纹理测量按列做一次
     const sample = tpl.items();
-    sample.id = 'stress_' + ci;
+    sample.id = 'stress_tpl_' + ci;
     sample.raw = null;
-    const items = new Array(per).fill(sample);
-    const col = {
-      id: 'stress_' + ci,
-      name: '第 ' + (ci + 1) + ' 列 · ' + tpl.type,
-      type: tpl.type,
-      speed: 1,
-      items,
-      relNext: [],
-      coreLinks: []
-    };
-    cols.push(col);
-    await yieldMain();
+    const colId = 'stress_' + ci;
+    columns.push({ id: colId, name: '第 ' + (ci + 1) + ' 列 · ' + tpl.type, type: tpl.type, speed: 1 });
+    let i = 0;
+    while (i < per) {
+      if (isCancelled && isCancelled()) return null;
+      const end = Math.min(per, i + GEN_CHUNK);
+      for (; i < end; i += 1) {
+        nodes.push(Object.assign(Object.create(sample), { id: colId + '_' + i, column: colId, __tpl: sample }));
+      }
+      await yieldMain();
+    }
   }
+  const links = [];
   if (connect) {
-    for (let ci = 0; ci < cols.length - 1; ci += 1) {
-      const a = cols[ci].items.length;
-      const b = cols[ci + 1].items.length;
-      const relNext = new Array(a);
+    for (let ci = 0; ci < columns.length - 1; ci += 1) {
+      const a = per;
+      const b = per;
+      const fromCol = columns[ci].id;
+      const toCol = columns[ci + 1].id;
       // 确定性伪随机（同一份数据每次生成一致，方便对比两次改动）
       let seed = ci * 97 + 13;
       const rnd = () => {
@@ -80,19 +81,18 @@ export async function makeStressCols(n, colsN, connect, fanout, isCancelled) {
           else if (r < 0.6) degree = 1;
           else if (r < 0.85) degree = Math.min(fMax, 2 + Math.floor(rnd() * 2));
           else degree = Math.min(fMax, 3 + Math.floor(rnd() * fMax));
-          const links = [];
           if (degree > 0) {
             const jitter = Math.floor(rnd() * 3) - 1;
             const start = Math.max(0, Math.min(b - 1, Math.floor((i * b) / a) + jitter));
-            for (let k = 0; k < degree && start + k < b; k += 1) links.push(start + k);
-            relCount += links.length;
+            for (let k = 0; k < degree && start + k < b; k += 1) {
+              links.push({ from: fromCol + '_' + i, to: toCol + '_' + (start + k), dir: 'ltr', kind: 'normal' });
+              relCount += 1;
+            }
           }
-          relNext[i] = links;
         }
         await yieldMain();
       }
-      cols[ci].relNext = relNext;
     }
   }
-  return { cols, counts: { relations: relCount } };
+  return { columns, nodes, links, counts: { relations: relCount } };
 }

@@ -374,10 +374,10 @@ const EVENT_ROWS = [
   { name: 'selection-change', when: '多选 / 单选 / 列头全选', desc: '{ ci, keys } 当前列选中的节点 key' },
   { name: 'column-action', when: '列头 / 空列「新增 · 导入 · 导出」', desc: '{ action, ci, column }；未监听时引擎 toast 演示' },
   { name: 'column-visibility', when: '列显示 / 隐藏', desc: '内建图例 / 外部调用 / 搜索跳转都会触发' },
-  { name: 'wire-create', when: '端口拖拽连线', desc: '{ fromKey, toKey, fromCi, toCi, direction }；direction=rtl 时 fromKey 是右列节点、应写入 relPrev，ltr 写入 relNext' },
-  { name: 'wire-delete', when: '点击连线中点红 ✕', desc: '页面弹确认并调删除接口' },
+  { name: 'wire-create', when: '端口拖拽连线', desc: '{ from, to, fromKey, toKey, fromCi, toCi, direction, kind }；from/to 为 node.id' },
+  { name: 'wire-delete', when: '点击连线中点红 ✕', desc: '{ from, to, aKey, bKey, fromCi, toCi, kind, direction }；页面弹确认并调删除接口' },
   { name: 'import-request', when: '右下角「导入」', desc: '监听后不再弹默认文件选择器，页面打开自定义导入窗口' },
-  { name: 'graph-import', when: '默认导入解析完成', desc: '{ cols }，组件已更新 graphData' },
+  { name: 'graph-import', when: '默认导入解析完成', desc: '{ columns?, nodes, links }，组件已更新 graphData' },
   { name: 'export-request', when: '右下角「导出」', desc: '监听后不再打开内置导出弹窗，页面自定义导出' },
   { name: 'export-success', when: '内置导出成功', desc: '{ format, ... }' },
   { name: 'export-error', when: '内置导出失败', desc: '{ format, error }' },
@@ -891,78 +891,80 @@ export default {
   {
     title: '3. graphData 数据契约',
     paras: [
-      '根是对象 { cols, counts? }，不是裸数组：可放 counts 等附加字段、与导入/导出 JSON 同构、组件签名以后加字段也不用改。',
-      '导入的 JSON 文件两种都接受：裸数组 [...] 或 { cols: [...] }；组件 graph-data prop 需 { cols }。'
+      '根是对象 { columns?, nodes, links, counts? }：节点各自带 column 决定落在哪一环，连线是全局按 node.id 的边表（可任意拓扑）。',
+      '旧格式 { cols, relNext, relPrev, coreLinks } 已不再支持；导入 JSON 也走 { nodes, links }。'
     ],
     table: {
       head: ['字段', '类型', '说明'],
       rows: [
-        ['cols[]', 'Array', '列数组，按从左到右顺序排列'],
-        ['cols[].id', 'String', '列 id（导入导出、wire-delete-exclude、column-add 用）'],
-        ['cols[].name', 'String', '列头名称'],
-        ['cols[].type', 'point | task | path', '节点卡片样式类型'],
-        ['cols[].speed', 'Number', '该列滚动速度倍率（默认 1）'],
-        ['cols[].items', 'Array', '该列节点数组（顺序即列内顺序）'],
-        ['cols[].cardWidth', 'Number', '可选：该列卡片宽度（设置弹窗的按列宽度优先；海报式皮肤常用 300–340）'],
-        ['cols[].relNext', 'Array', 'relNext[i]：本列第 i 个节点连到下一列的下标数组'],
-        ['cols[].coreLinks', 'Array', '仅首列：圆心连到首列哪些节点'],
-        ['cols[].actions / actionLabels', 'Array / Object', '可选：覆盖该列可用动作 / 操作段文案'],
-        ['items[]', 'Object', '节点：{ id, name, fullName, sub, badge, cardTag, meta, footnote, count, raw, skin }'],
-        ['cols[].relPrev', 'Array', 'relPrev[i]：本列第 i 个节点连到「上一列」的下标数组（右→左；仅 wireDirection=both 时渲染/建连）'],
-        ['cardTag', 'String', '分类/眉标：普通皮肤是右上角胶囊；海报式异型皮肤是左上小字（tab 皮肤位于凸起下方）'],
-        ['footnote', 'String', '海报式皮肤按钮下方的小字（如票券日期；不传不显示）'],
+        ['columns[]', 'Array', '可选：列样式/顺序（id / name / type / speed / cardWidth）；省略时按 node.column 首现顺序派生'],
+        ['nodes[]', 'Array', '节点数组，每个节点带 column'],
+        ['nodes[].id', 'String', '节点唯一 id；links 用它连接（重排稳定，建议持久化）'],
+        ['nodes[].column', 'String | Number', '落在哪一环：优先匹配 columns[].id'],
+        ['nodes[].name / fullName / sub / badge / cardTag / meta / footnote / count', '-', '卡片文案（语义同旧版 Item）'],
+        ['nodes[].skin / raw', 'Object', '单节点皮肤覆盖 / 原始业务对象透传'],
+        ['links[]', 'Array', '全局边表 { from, to, dir?, kind? }，按 node.id'],
+        ['links[].dir', 'ltr | rtl | both', '缺省/both = 无向；ltr/rtl 单向（仅影响视觉端口）'],
+        ['links[].kind', 'core | normal', '圆心关联用 core（视觉核心蓝）'],
         ['counts', 'Object', '可选，总览数量等页面自用数据']
       ]
     },
     code: `{
-  cols: [
-    {
-      id: 'level1', name: '分组', type: 'point', speed: 1,
-      items: [{ id: 'g1', name: '分组 A', sub: '3 个主题', count: 6 }],
-      relNext: [[0, 1]],     // 第 0 个节点 -> 下一列第 0、1 个
-      coreLinks: [0, 1, 2]   // 圆心 -> 首列第 0、1、2 个
-    }
+  columns: [
+    { id: 'level1', name: '分组', type: 'point' },
+    { id: 'level2', name: '事项', type: 'task' }
   ],
-  counts: { groups: 4 }
+  nodes: [
+    { id: 'g1', column: 'level1', name: '分组 A', sub: '3 个主题' },
+    { id: 't1', column: 'level2', name: '事项 1' }
+  ],
+  links: [
+    { from: 'core:0', to: 'g1', kind: 'core' },  // 圆心 -> 分组
+    { from: 'g1', to: 't1', dir: 'ltr' }          // 分组 -> 事项
+  ],
+  counts: { groups: 1 }
 }`
   },
   {
-    title: '4. 节点之间的连线',
+    title: '4. 节点之间的连线（任意图）',
     paras: [
-      '连线方向：圆心 → 首列（coreLinks，始终左→右）；节点之间 ltr 用 relNext（左→右），rtl 用 relPrev（右→左）。默认 wireDirection=ltr 只显示 relNext；切到 both 时两套同时显示/可建连，圆心连线不反转。'
+      '连线按 node.id 全局存储：允许跨层跳边、列内边、成环、无向边（dir="both"）。圆心用保留端点 core:0。图例隐藏某列时，穿过它的边自动收缩到可见端点。'
     ],
     table: {
       head: ['规则', '说明'],
       rows: [
-        ['相邻列', 'relNext 只连下一列，不跨列、不反向；一对多 / 多对一都支持'],
-        ['去重', '重复关系自动去重（relMap）'],
-        ['缺省', 'relNext / coreLinks 缺省或空数组 = 无连线'],
-        ['隐藏列穿透', '图例隐藏中间列后，两端自动直连（reachSet），不会断线'],
-        ['节点 key', 'c{列号}i{行号}；圆心 core:0（事件 / 导出同格式）'],
-        ['换序同步', '列内拖拽换序后，组件自动重排 relNext 行/值与 coreLinks，并重建连线'],
-        ['运行时新增', '端口拖拽只能连「下一个可见列」；同列 / 跨列 / 反向 / 自连会提示；成功后进 extraRels 并抛 wire-create'],
-        ['运行时删除', '中点红 ✕ → removedRels（本会话内不再画）；抛 wire-delete'],
-        ['展示方向', 'ctrlOptions.wireDirection = ltr（默认，仅左→右）/ both（同时允许 relNext 左→右 + relPrev 右→左；both 下从节点右缘拖出=左→右，从左缘拖出=右→左；圆心→首列始终左→右）'],
-        ['持久化', '事件里调后端保存；保存后重新下发 graph-data（推荐由关系表生成 relNext，避免下标漂移）']
+        ['任意拓扑', '可连任意两节点（同列 / 跨列 / 反向 / 成环均可）'],
+        ['无向边', 'dir="both"（或省略）：高亮双向可达，只画一条'],
+        ['端口走向', '跨列连线一律走卡片左右缘；只有「同列（列内）边」才走上下端口。不要按「近垂直」自动切换上下端口——相邻列卡片上下错位时会被误判，导致连线从卡片顶/底绕出形成怪线'],
+        ['圆心', 'links 里 from/to = "core:0"'],
+        ['去重', '重复（含无向反向）边自动去重'],
+        ['隐藏列穿透', '穿过隐藏列的边收缩到可见端点（带防爆上限）；隐藏枢纽列可能丢部分合成边'],
+        ['节点 key', '内部渲染用 c{列号}i{行号}；事件 / 导出对外用 node.id'],
+        ['换序', '列内拖拽换序只改下标映射，id 稳定、边无需重映射'],
+        ['运行时新增', '端口拖拽可连任意可见节点；成功后进 extraRels 并抛 wire-create'],
+        ['运行时删除', '中点红 ✕ → removedRels（按 id 对，本会话内不再画）；抛 wire-delete'],
+        ['持久化', '事件里调后端保存；保存后重新下发 graph-data（links 用 id 对）']
       ]
     },
-    code: `// 一对多 + 多对一
+    code: `// 一对多 + 多对一 + 列内边 + 无向
 {
-  cols: [
-    { id: 'a', name: '分组', type: 'point',
-      items: [{ id: 'a1', name: 'A' }, { id: 'a2', name: 'B' }],
-      relNext: [[0, 1], [1]],   // A→1、2；B→2
-      coreLinks: [0, 1] },
-    { id: 'b', name: '事项', type: 'task',
-      items: [{ id: 'b1', name: '1' }, { id: 'b2', name: '2' }] }
+  nodes: [
+    { id: 'a1', column: 'a', name: 'A' },
+    { id: 'a2', column: 'a', name: 'B' },
+    { id: 'b1', column: 'b', name: '1' },
+    { id: 'b2', column: 'b', name: '2' }
+  ],
+  links: [
+    { from: 'a1', to: 'b1' },          // A→1
+    { from: 'a1', to: 'b2' },          // A→2
+    { from: 'a2', to: 'b2' },          // B→2
+    { from: 'a1', to: 'a2', dir: 'both' } // 列内无向边
   ]
 }
 
-// 运行时事件
-wire-create({ fromKey, toKey, fromCi, toCi, direction })
-// ltr（左→右，写 relNext）：fromKey='c0i1' → toKey='c1i0'
-// rtl（右→左，写 relPrev）：fromKey='c1i0' → toKey='c0i1'
-wire-delete({ aKey, bKey, fromCi, toCi, kind })        // kind: 'core' | 'normal'`
+// 运行时事件（from/to 为 node.id）
+wire-create({ from, to, fromKey, toKey, fromCi, toCi, direction, kind })
+wire-delete({ from, to, aKey, bKey, fromCi, toCi, kind, direction })`
   },
   {
     title: '5. 三层配置怎么分工',
@@ -1080,7 +1082,9 @@ async submit() {
     code: `<radial-graph node-skin="ticket" head-skin="light" palette="light" />
 
 // 同一列里混用形状 / 配色
-graphData.cols[0].items.push({
+graphData.nodes.push({
+  id: 'n-fold',
+  column: 'level1',
   name: '切角卡片',
   skin: { shape: 'fold' }            // 也可写成 skin: 'fold'
 })`

@@ -107,7 +107,7 @@ props 仍是硬上限：挂载时传 `:loading="false"` 会强制关闭内置加
 
 ```js
 const engine = startEngine({
-  cols,
+  graphData, // { columns?, nodes, links }
   onBuildProgress: ({ percent, phase, detail }) => {
     // percent: 0–100（纯渲染构建）
     // phase: prepare | relations | layout | nodes | textures | done
@@ -117,7 +117,7 @@ const engine = startEngine({
 ```
 
 - 同步构建路径：0 → 35（关系）→ 85（布局）→ 96（首屏纹理）→ 100（done）。同步任务期间浏览器无法重绘，Vue 侧用不确定动画撑住，结束后直接到 100。
-- 渐进式构建：关系阶段 15→30，节点阶段按列 / 2000 个一块推进到 95，收尾 98，完成 100。
+- 渐进式构建：关系阶段 15→30（按 2000 条边一块），节点阶段按列 / 2000 个一块推进到 95，收尾 98，完成 100。
 - 回调按整数百分比节流（最多约 100 次），内部 try/catch，异常不会打断构建。
 
 ## 演示

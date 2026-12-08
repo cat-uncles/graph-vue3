@@ -1,7 +1,7 @@
 /**
  * 异形节点皮肤演示数据：默认 500 个节点（6 列），每列一套异型皮肤。
  *
- * 与 makeSampleCols 同契约（{ cols, counts }），只是把每个节点都带上
+ * 与 makeSampleCols 同契约（{ columns, nodes, links, counts }），只是把每个节点都带上
  * `item.skin` 覆盖（形状 / 配色 / 海报排版 / 插画），用于「固定高度 / 全量展开」
  * 两种图谱模式里直接查看异形卡片。
  */
@@ -105,37 +105,53 @@ export function makeSkinCols(total, colsN) {
   const n = Math.max(1, total || 500);
   const count = Math.max(1, Math.min(colsN || COL_META.length, COL_META.length));
   const per = Math.max(1, Math.floor(n / count));
-  const cols = COL_META.slice(0, count).map((meta, ci) => {
+  const metas = COL_META.slice(0, count);
+  const columns = metas.map((meta, ci) => ({
+    id: meta.id,
+    name: meta.name,
+    type: meta.type,
+    speed: 1,
+    // 车窗列更宽：左侧正文 + 右侧列车大图
+    cardWidth: DESIGN[ci].skin === 'train' ? 320 : 280
+  }));
+
+  const colItems = [];
+  metas.forEach((meta, ci) => {
     const d = DESIGN[ci];
     const patch = skinPatch(d.skin, meta.type);
-    // 每列只保留少量模板对象并循环复用：同列卡片共享纹理，500 个节点也能流畅拖动
+    // 每列少量模板对象：节点各自唯一 id，但 __tpl 指回模板 → 同列共享纹理测量
     const base = d.items.map((it, ii) => Object.assign({
-      id: meta.id + '_' + ii,
+      id: meta.id + '_tpl_' + ii,
       fullName: it.name,
       cardTag: d.name,
       count: 1,
-      raw: { sampleId: meta.id + '_' + ii, skin: d.skin }
+      raw: { sampleId: meta.id + '_tpl_' + ii, skin: d.skin }
     }, it, { skin: patch }));
     const items = new Array(per);
-    for (let i = 0; i < per; i += 1) items[i] = base[i % base.length];
-    const col = {
-      id: meta.id,
-      name: meta.name,
-      type: meta.type,
-      speed: 1,
-      // 车窗列更宽：左侧正文 + 右侧列车大图
-      cardWidth: d.skin === 'train' ? 320 : 280,
-      items
-    };
-    if (ci === 0) col.coreLinks = Array.from({ length: Math.min(10, per) }, (_, i) => i);
-    else {
-      // 大数量时稀疏连线：每 10 个节点连一条，避免 1w 节点时连线本身成为瓶颈
-      const step = per > 1000 ? 10 : 1;
-      col.relNext = items.map((_, i) => (i % step === 0 ? [i % per] : []));
+    for (let i = 0; i < per; i += 1) {
+      const tpl = base[i % base.length];
+      items[i] = Object.assign({}, tpl, { id: meta.id + '_' + i, column: meta.id, __tpl: tpl });
     }
-    return col;
+    colItems.push(items);
   });
-  let relations = (cols[0].coreLinks || []).length;
-  for (let ci = 1; ci < cols.length; ci += 1) relations += (cols[ci - 1].relNext || []).length;
-  return { cols, counts: { relations } };
+
+  const nodes = [].concat(...colItems);
+  const links = [];
+  // 圆心 → 首列前 10 个
+  const first = colItems[0];
+  for (let i = 0; i < Math.min(10, first.length); i += 1) {
+    links.push({ from: 'core:0', to: first[i].id, dir: 'ltr', kind: 'core' });
+  }
+  // 相邻列稀疏连线：大数量时每 10 个连一条，避免 1w 节点时连线本身成为瓶颈
+  const step = per > 1000 ? 10 : 1;
+  for (let ci = 0; ci < colItems.length - 1; ci += 1) {
+    const a = colItems[ci];
+    const b = colItems[ci + 1];
+    for (let i = 0; i < a.length; i += step) {
+      const to = b[i % b.length];
+      if (to) links.push({ from: a[i].id, to: to.id, dir: 'ltr', kind: 'normal' });
+    }
+  }
+
+  return { columns, nodes, links, counts: { relations: links.length } };
 }

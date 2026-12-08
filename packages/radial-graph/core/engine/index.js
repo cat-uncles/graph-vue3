@@ -16,7 +16,8 @@ import { resolveTheme } from '../theme';
 import { $, on, offAll } from './dom';
 import { readBR, makeArcCx, fitColsZoom, updateZoomUI, headOffsetTarget, viewS, viewX, viewY, contentOffsetY, stepHeadShift, stepSearchFit, searchFitTarget, stepPanAnim } from './geometry';
 import { stepLayoutAnim, applyLegendLayout } from './layout';
-import { buildRelations, beginRelationsBuild, buildRelationsGap, finishRelationsBuild } from './relations';
+import { buildRelations, beginRelationsBuild, buildRelationsForChunk } from './relations';
+import { normalizeLinks } from './links';
 import { buildFullGraphSvg } from './svg';
 import { buildTextures, rebuildColumnTextures, invalidateNodeTextures } from './textures';
 import { buildNodes, beginNodesBuild, beginColumnBuild, appendColumnBuild, finishColumnBuild, finishNodesBuild, measureListContent, frameNodes, drawWires, drawNodes, drawPorts, applyColumnFilter, warmVisibleTextures } from './nodes';
@@ -65,10 +66,16 @@ const FEATURE_OPTION_KEYS = [
 
 /* ---------- 画布尺寸（DPR 处理，等价于 Pixi autoDensity） ---------- */
 
+/*
+ * 交互期降分辨率：拖动 / 滚轮 / 缩放 / 鸟瞰拖动时按 DPR=1 渲染（像素数降到 1/4，高 DPI
+ * 屏上拖动才会跟手），停止交互约 220ms 后自动恢复屏幕 DPR（静止时依旧高清）。
+ */
+let renderFast = false;
+
 function resizeCanvas() {
   const w = Math.max(320, S.boardEl.clientWidth);
   const h = Math.max(320, S.boardEl.clientHeight);
-  S.DPR = Math.min(2, window.devicePixelRatio || 1);
+  S.DPR = renderFast ? 1 : Math.min(2, window.devicePixelRatio || 1);
   const pw = Math.round(w * S.DPR);
   const ph = Math.round(h * S.DPR);
   /*
@@ -208,6 +215,19 @@ function drawFrame(now) {
    * 交互和动画仍走每帧 60fps，不影响拖动 / 悬停手感。
    */
   const animating = sceneAnimating();
+  // 交互期降分辨率：拖动 / 滚轮 / 缩放 / 鸟瞰拖动（或交互后 220ms 内）走 DPR=1，
+  // 静止后恢复屏幕 DPR。仅在高 DPI（>1.05）时才需要；切换时重设画布并强制重画一帧。
+  const devDpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
+  const interacting = !fullGraphRendering && devDpr > 1.05 && (
+    S.panDrag || S.dragCi >= 0 || S.dragNode || S.wireDrag ||
+    (S.BIRD && S.BIRD.drag) ||
+    (now - (S.interactUntil || 0) < 220)
+  );
+  if (interacting !== renderFast) {
+    renderFast = interacting;
+    resizeCanvas();
+    S.needFrame = true;
+  }
   if (!S.needFrame && !animating && now - S.lastDraw < 200) return;
   // 指针移动驱动的重绘：悬停状态没变化就不画（同一张卡内移动 / 空白处移动）
   if (S.inputFrame && !animating) {
@@ -370,7 +390,51 @@ function recalc() {
 
 /* ---------- 启动 / 停止 ---------- */
 
-/** 把注入的列数据写入共享 COLS（原地替换，保持数组引用）。 */
+/**
+ * 由 graphData 构造引擎内部 cols 数组（摆位用）。
+ * - columns 提供时：按 columns 顺序建列，node.column 先按 id 匹配、数字再按下标；
+ * - columns 省略时：按 node.column 首次出现顺序派生列（demo/压测常用）。
+ * 节点对象原样进 items（带各自 display 字段 + id + column）。
+ */
+function buildCols(data) {
+  const rawCols = data && Array.isArray(data.columns) ? data.columns : [];
+  const nodes = data && Array.isArray(data.nodes) ? data.nodes : [];
+  const cols = rawCols.map(c => Object.assign({}, c, { items: [] }));
+  const idToCi = new Map();
+  cols.forEach((c, ci) => { if (c.id != null) idToCi.set(String(c.id), ci); });
+  const implicit = new Map();
+  const ensure = (val) => {
+    const key = String(val);
+    if (idToCi.has(key)) return idToCi.get(key);
+    if (implicit.has(key)) return implicit.get(key);
+    const ci = cols.length;
+    cols.push({ id: val, name: key, type: 'point', speed: 1, items: [] });
+    idToCi.set(key, ci);
+    implicit.set(key, ci);
+    return ci;
+  };
+  for (let i = 0; i < nodes.length; i += 1) {
+    const node = nodes[i];
+    if (!node) continue;
+    let cv = node.column;
+    if (cv == null) cv = node.ci;
+    let ci;
+    if (rawCols.length && typeof cv === 'number' && cv >= 0 && cv < rawCols.length) ci = cv;
+    else if (cv != null) ci = ensure(cv);
+    else ci = ensure('_default');
+    cols[ci].items.push(node);
+  }
+  return cols;
+}
+
+/** 注入一份 graphData：{ columns?, nodes, links }。规范化边表 + 重建 COLS。 */
+function setData(data) {
+  const cols = buildCols(data);
+  S.links = normalizeLinks(data && data.links);
+  setCols(cols);
+}
+
+/** 把注入的列结构写入共享 COLS（原地替换，保持数组引用）。列只负责摆位，不含连线。 */
 function setCols(cols) {
   COLS.length = 0;
   S.hiddenCols = new Set(); // 新数据：图例隐藏状态复位
@@ -397,7 +461,7 @@ function setCols(cols) {
 }
 
 /** 重进页面时把运行态恢复为初始值。 */
-function resetRuntime(cols, ctrl) {
+function resetRuntime(data, ctrl) {
   S.alive = true;
   S.frameErrorLogged = false;
   S.globalPause = false;
@@ -472,6 +536,9 @@ function resetRuntime(cols, ctrl) {
   S.posMap = new Map();
   S.removedRels = new Set();
   S.extraRels = [];
+  S.links = [];
+  S.nodeIndex = new Map();
+  S.keyId = new Map();
   S.wireDrag = null;
   S.wireDeleteRects = [];
   S.hoverWire = '';
@@ -486,7 +553,7 @@ function resetRuntime(cols, ctrl) {
   // 节点宽度 / 高度按列 id 存储，列数/列配置是动态的，不能挂在 DEFAULT_CTRL 上共享引用
   S.CTRL.nodeWidths = {};
   S.CTRL.nodeHeights = {};
-  setCols(cols);
+  setData(data);
 }
 
 /** 写入圆心文案 / 徽标；空值回落 DISPLAY_TEXTS（大屏默认校名）。 */
@@ -503,7 +570,7 @@ function applyCoreOptions(core) {
 
 /**
  * 启动引擎（Vue mounted 后调用）。
- * @param {{ cols: Array, dragEnabled?: boolean, zoomEnabled?: boolean, onNodeActivate?: Function }} [options]
+ * @param {{ graphData?: {columns?:Array, nodes:Array, links:Array}, dragEnabled?: boolean, zoomEnabled?: boolean, onNodeActivate?: Function }} [options]
  * @returns {{ stop: Function, setInteractionOptions: Function, setGraphData: Function }}
  */
 export function startEngine(options) {
@@ -528,9 +595,10 @@ export function startEngine(options) {
       /* 进度回调异常不能打断构建 */
     }
   }
-  const cols = Array.isArray(opts.cols) ? opts.cols : [];
+  const graphData = opts.graphData || { columns: opts.columns, nodes: opts.nodes, links: opts.links };
+  const nodes = graphData && Array.isArray(graphData.nodes) ? graphData.nodes : [];
   const boardEl = $('#board');
-  if (!boardEl || !cols.length) {
+  if (!boardEl || !nodes.length) {
     return {
       stop() {},
       setInteractionOptions() {},
@@ -541,7 +609,7 @@ export function startEngine(options) {
   // 防御：同一页面若被重复初始化，先停掉上一个循环
   if (activeStop) activeStop();
 
-  resetRuntime(cols, opts.ctrl);
+  resetRuntime(graphData, opts.ctrl);
   if (typeof window !== 'undefined') { window.__rgS = S; window.__rgCols = COLS; } // TEMP DEBUG
   // 换肤：node/head/core/track/train 皮肤名 + 每列颜色 + 连线颜色（见 theme/）
   S.THEME = resolveTheme(opts.theme);
@@ -659,9 +727,9 @@ export function startEngine(options) {
   /** 渐进式构建：关系逐列间隔 → 节点逐列，每块让出主线程，最后开始绘制。 */
   function startProgressiveBuild() {
     measureSceneInputs();
-    const vis = beginRelationsBuild();
+    const ctx = beginRelationsBuild();
     /* 进度权重：关系 15→30，节点 30→95，收尾 98，完成 100（buildTextures 已上报 15） */
-    const relTotal = vis ? Math.max(1, vis.length - 1) : 1;
+    const relTotal = ctx ? ctx.total : 1;
     let relDone = 0;
     let totalNodes = 0;
     for (let i = 0; i < COLS.length; i += 1) {
@@ -670,18 +738,17 @@ export function startEngine(options) {
     totalNodes = Math.max(1, totalNodes);
     let nodesDone = 0;
     reportBuild(15, 'relations', { done: 0, total: relTotal });
-    let gap = 0;
+    const REL_CHUNK = 2000; // 每帧最多建 2000 条关系
     function stepGaps() {
       if (!S.alive) { S.progressiveBuildRunning = false; return; }
-      if (vis && gap < vis.length - 1) {
-        buildRelationsGap(vis[gap], vis[gap + 1]);
-        gap += 1;
-        relDone += 1;
-        reportBuild(15 + Math.round(15 * relDone / relTotal), 'relations', { done: relDone, total: relTotal });
+      if (ctx && relDone < relTotal) {
+        const end = Math.min(relTotal, relDone + REL_CHUNK);
+        buildRelationsForChunk(ctx, relDone, end);
+        relDone = end;
+        reportBuild(15 + Math.min(15, Math.round(15 * relDone / Math.max(1, relTotal))), 'relations', { done: relDone, total: relTotal });
         yieldMain().then(stepGaps);
         return;
       }
-      if (vis) finishRelationsBuild();
       measureListContent();
       buildLabels();
       beginNodesBuild();
@@ -875,17 +942,18 @@ export function startEngine(options) {
   }
 
   /** 运行期替换列数据（重新拉取 graph 时使用）。 */
-  function setGraphData(nextCols, opts) {
+  function setGraphData(data, opts) {
     /* 整图导出中：数据重排会把画布 / 缩放打回屏幕口径，先记下，导出收尾后再应用 */
     if (fullGraphRendering) {
-      pendingGraphData = { cols: nextCols, opts: opts };
+      pendingGraphData = { data: data, opts: opts };
       return;
     }
-    if (!S.alive || !Array.isArray(nextCols) || !nextCols.length) return;
+    const nodes = data && Array.isArray(data.nodes) ? data.nodes : [];
+    if (!S.alive || !nodes.length) return;
     // 写操作后的数据刷新：保留当前缩放 / 平移，避免每次都像刷新页面一样重新缩放
     const keepView = !!(opts && opts.keepView);
     const prevView = keepView ? { z: S.Z, x: S.panX, y: S.panY } : null;
-    setCols(nextCols);
+    setData(data);
     S.hasSelection = false;
     S.activeKeys = new Set();
     S.activeRels = new Set();
@@ -927,19 +995,26 @@ export function startEngine(options) {
     updateZoomUI();
   }
 
-  /** 列数据快照（数组级拷贝）—— 导出前临时替换 / 恢复用 */
-  function snapshotCols() {
-    return COLS.map(c => ({
-      id: c.id,
-      name: c.name,
-      type: c.type,
-      speed: c.speed,
-      loop: c.loop,
-      items: Array.isArray(c.items) ? c.items.slice() : [],
-      relNext: Array.isArray(c.relNext) ? c.relNext.map(a => (Array.isArray(a) ? a.slice() : [])) : [],
-      relPrev: Array.isArray(c.relPrev) ? c.relPrev.map(a => (Array.isArray(a) ? a.slice() : [])) : [],
-      coreLinks: Array.isArray(c.coreLinks) ? c.coreLinks.slice() : []
+  /** 当前 graphData 快照（{columns,nodes,links}）—— 导出前临时替换 / 恢复用 */
+  function snapshotData() {
+    const columns = COLS.map(c => ({
+      id: c.id, name: c.name, type: c.type, speed: c.speed, loop: c.loop, cardWidth: c.cardWidth
     }));
+    const nodes = [];
+    for (let ci = 0; ci < COLS.length; ci += 1) {
+      const c = COLS[ci];
+      const items = Array.isArray(c.items) ? c.items : [];
+      const colRef = c.id != null ? c.id : ci;
+      for (let ii = 0; ii < items.length; ii += 1) {
+        const node = items[ii];
+        if (!node) continue;
+        // 节点缺 column 时补一份浅拷贝，避免恢复时落进隐式列
+        if (node.column == null && node.ci == null) nodes.push(Object.assign({}, node, { column: colRef }));
+        else nodes.push(node);
+      }
+    }
+    const links = (S.links || []).map(l => ({ from: l.from, to: l.to, dir: l.dir, kind: l.kind }));
+    return { columns, nodes, links };
   }
 
   /** 某列当前可见的 item 下标（应用图例隐藏 / 列筛选） */
@@ -959,44 +1034,36 @@ export function startEngine(options) {
    * 与画布同一口径（隐藏列沿 relNext 组合可达；手动增删关联已在 S.relations 里）。
    */
   function getLiveGraphData() {
-    const vis = [];
-    for (let ci = 0; ci < COLS.length; ci += 1) if (!S.hiddenCols.has(ci)) vis.push(ci);
-    const kept = vis.map(ci => {
+    const columns = [];
+    const nodes = [];
+    const keptIds = new Set();
+    for (let ci = 0; ci < COLS.length; ci += 1) {
+      if (S.hiddenCols.has(ci)) continue;
       const c = COLS[ci];
+      const colId = c.id != null ? c.id : ('c' + ci);
+      columns.push({ id: colId, name: c.name, type: c.type, speed: c.speed, loop: c.loop, cardWidth: c.cardWidth });
       const idxs = visibleItemIdx(ci);
-      const key = c.id != null ? String(c.id) : 'c' + ci;
-      return {
-        ci: ci,
-        idxs: idxs,
-        col: {
-          id: c.id != null ? c.id : key,
-          name: c.name,
-          type: c.type,
-          speed: c.speed,
-          loop: c.loop,
-          items: idxs.map(ii => c.items[ii]),
-          relNext: idxs.map(() => []),
-          relPrev: idxs.map(() => []),
-          coreLinks: []
-        }
-      };
-    });
-    const newIndex = new Map();
-    kept.forEach((entry, k) => {
-      entry.idxs.forEach((ii, pos) => newIndex.set('c' + entry.ci + 'i' + ii, { ci: k, i: pos }));
-    });
-    for (const rel of S.relations || []) {
-      const a = newIndex.get(rel.a);
-      const b = newIndex.get(rel.b);
-      if (!a || !b) continue;
-      /* 自然方向：ltr a 左列 → b 右列；rtl a 右列 → b 左列 */
-      if ((rel.dir || 'ltr') === 'rtl') {
-        if (a.ci === b.ci + 1) kept[a.ci].col.relPrev[a.i].push(b.i);
-      } else if (b.ci === a.ci + 1) {
-        kept[a.ci].col.relNext[a.i].push(b.i);
+      for (let k = 0; k < idxs.length; k += 1) {
+        const ii = idxs[k];
+        const node = c.items[ii];
+        if (!node) continue;
+        nodes.push(node);
+        keptIds.add(node.id != null ? String(node.id) : ('c' + ci + 'i' + ii));
       }
     }
-    return { cols: kept.map(entry => entry.col), counts: {} };
+    // 当前画出来的关系（手动增删已在 S.relations 里），按 id 回写，不再需要下标重映射
+    const links = [];
+    for (const rel of S.relations || []) {
+      if (rel.fromId == null || rel.toId == null) continue;
+      if (!keptIds.has(String(rel.fromId)) || !keptIds.has(String(rel.toId))) continue;
+      links.push({
+        from: rel.fromId,
+        to: rel.toId,
+        dir: rel.both ? 'both' : (rel.dir === 'rtl' ? 'rtl' : 'ltr'),
+        kind: rel.kind
+      });
+    }
+    return { columns, nodes, links };
   }
 
   /**
@@ -1007,10 +1074,11 @@ export function startEngine(options) {
    * 一并复位（它是「换数据」的语义），所以恢复必须发生在 setGraphData **之后**，
    * 并按原状态重建关系与列布局。
    */
-  function beginExportRender(cols) {
-    if (!S.alive || !Array.isArray(cols) || !cols.length) return { restore() {} };
+  function beginExportRender(data) {
+    const nodes = data && Array.isArray(data.nodes) ? data.nodes : [];
+    if (!S.alive || !nodes.length) return { restore() {} };
     const saved = {
-      cols: snapshotCols(),
+      data: snapshotData(),
       view: getView(),
       hidden: new Set(S.hiddenCols),
       filter: Object.assign({}, S.colFilter),
@@ -1033,11 +1101,11 @@ export function startEngine(options) {
     closeColFilter();
     S.hiddenCols = new Set();
     S.colFilter = {};
-    setGraphData(cols, { keepView: false });
+    setGraphData(data, { keepView: false });
     return {
       restore() {
         if (!S.alive) return;
-        setGraphData(saved.cols, { keepView: true });
+        setGraphData(saved.data, { keepView: true });
         /* setCols 复位过的运行态：数据重建之后按原值恢复 */
         S.hiddenCols = saved.hidden;
         S.colFilter = saved.filter;
@@ -1205,7 +1273,7 @@ export function startEngine(options) {
       const pending = pendingGraphData;
       pendingGraphData = null;
       setTimeout(() => {
-        if (S.alive && pending) setGraphData(pending.cols, pending.opts);
+        if (S.alive && pending) setGraphData(pending.data, pending.opts);
       }, 0);
     }
   }

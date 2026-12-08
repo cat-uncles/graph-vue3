@@ -172,8 +172,7 @@ export default {
   },
   computed: {
     hasData() {
-      const cols = (this.graphData && this.graphData.cols) || [];
-      return cols.length > 0;
+      return !!(this.graphData && Array.isArray(this.graphData.nodes) && this.graphData.nodes.length);
     },
     dataItems() {
       return DATA_ITEMS.filter(item => this.formats.indexOf(item.key) >= 0);
@@ -224,8 +223,9 @@ export default {
         this.error = '未知导出格式：' + format;
         return;
       }
-      const cols = (this.graphData && this.graphData.cols) || [];
-      if (!cols.length) {
+      const graph = this.graphData && Array.isArray(this.graphData.nodes)
+        ? this.graphData : { nodes: [], links: [] };
+      if (!graph.nodes.length) {
         this.error = '暂无可导出的图谱数据';
         return;
       }
@@ -234,7 +234,7 @@ export default {
       this.error = '';
       this.status = '正在导出' + label + '…';
       try {
-        await this.dispatch(format, cols, label);
+        await this.dispatch(format, graph, label);
         this.status = '已导出：' + label;
         this.$emit('success', { format, label });
       } catch (e) {
@@ -249,9 +249,9 @@ export default {
       const item = DATA_ITEMS.concat(IMAGE_ITEMS).find(entry => entry.key === format);
       return item ? item.label : format;
     },
-    dispatch(format, cols, label) {
+    dispatch(format, graph, label) {
       const base = safeName(this.name || label);
-      const graphData = { cols };
+      const graphData = graph;
       if (format === 'excel') {
         return exportExcel({ graphData, filename: base + '.xlsx', sheetName: base });
       }

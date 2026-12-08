@@ -107,7 +107,7 @@
 | 模块 | 职责 |
 | --- | --- |
 | `export/index.js` | 统一出口：一站式 `exportXxx` + 细粒度方法 |
-| `export/adapters.js` | `graphToSources / selectionToCols / canvasToBlob / canvasPages` |
+| `export/adapters.js` | `graphToSources / selectionToGraph / canvasToBlob / canvasPages`（输入 `{columns?,nodes,links}`） |
 | `export/buildExportSelection.js` | 勾选结果 → 子集（列 / 节点） |
 | `export/buildGraphRows.js` / `buildParentMap.js` | 表格行与父子层级 |
 | `export/reconnectToVisible.js` | 裁剪后把连线重接到仍然可见的节点 |

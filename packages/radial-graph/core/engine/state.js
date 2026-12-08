@@ -161,6 +161,9 @@ export const S = {
   BIRD: { open: false, drag: false, rect: null },
 
   /* 关系图与命中索引 */
+  links: [], // 全局 id 边表（事实来源）：[{ id, from, to, dir, kind }]，由页面 graphData.links 注入
+  nodeIndex: new Map(), // node.id → { ci, ii }（圆心 'core:0' 单独标记）；由 buildRelations 维护
+  keyId: new Map(), // position key（c<ci>i<ii>）→ node.id，供交互写 extraRels / 导出回映射
   relations: [],
   adjacency: new Map(),
   posMap: new Map(),
@@ -176,9 +179,9 @@ export const S = {
   colFilterRects: [], // 每帧重建：漏斗图标的命中区（世界坐标）
   hoverColFilter: -1, // 当前悬停的漏斗图标列下标
   colFilterCi: -1, // 当前打开筛选面板的列；-1 = 关闭
-  removedRels: new Set(), // 手动取消的关联 key（'a>b'），buildRelations 时跳过，跨图例/重排保留
-  extraRels: [], // 手动拖拽新增的关联 [{ a, b, kind }]，buildRelations 时追加
-  wireDrag: null, // 端口拖拽建连中的状态：{ fromKey, fromCi, targetCi, sx, sy, cx, cy, overKey }
+  removedRels: new Set(), // 手动取消的关联（按 node.id 对 'from>to'），buildRelations 时跳过，跨图例/重排保留
+  extraRels: [], // 手动拖拽新增的关联 [{ from, to, dir, kind }]（按 node.id），buildRelations 时追加
+  wireDrag: null, // 端口拖拽建连中的状态：{ fromKey, fromId, sx, sy, cx, cy, overKey, overToId }
   wireDeleteRects: [], // 连线中间的取消按钮命中区（世界坐标，每帧重建）
   hoverWire: '', // 当前悬停的连线 key（'a>b'）
 

@@ -8,7 +8,7 @@ import { S, COLS, NW, NODE_GAP, isWireDeleteExcluded } from './state';
 import { columnAt, nodeSkinShape, nodeShapeInsets, nodeEdgeX, nodeShapeContains } from '../theme';
 import { nodeShapePath } from '../theme/nodeSkins';
 import { $ } from './dom';
-import { keyOf, remapColumnOrder, buildRelations, forEachVisibleRelation } from './relations';
+import { keyOf, buildRelations, forEachVisibleRelation } from './relations';
 import {
   circlePos, layerGeom, coreTitleBox, contentTopY, corePortRadius, toWorldY, toWorldX, viewS, fitColsZoom,
   columnBandBottom
@@ -1025,33 +1025,18 @@ export function wireRtl(r) {
  */
 export function wireCanStartEdge(key, edge) {
   if (!key) return false;
-  if (key.indexOf('core') === 0) return edge === 'right' && nextVisibleColOf(key) >= 0;
-  if (edge === 'right') return nextVisibleColOf(key) >= 0;
-  if (edge === 'left') return wireModeBoth() && prevVisibleColOf(key) >= 0;
-  return false;
+  // 任意图：可见节点的左右缘都可作为拖拽源（圆心仅右缘）
+  if (key.indexOf('core') === 0) return edge === 'right';
+  return edge === 'right' || edge === 'left';
 }
 
 /**
- * 某节点某条边能否作为被连接的目标端口：
- *   左缘：来自左侧（ltr / 圆心）；
- *   右缘：来自右侧（rtl，仅 both 模式）。
+ * 某节点某条边能否作为被连接的目标端口。
+ * 任意图下目标可以是任意可见节点，左右缘都可接收。
  */
 export function wireCanTargetEdge(key, edge) {
   if (!key || key.indexOf('core') === 0) return false;
-  const m = /^c([0-9]+)i[0-9]+$/.exec(key);
-  const ci = m ? +m[1] : -1;
-  if (edge === 'left') {
-    if ((S.CTRL.coreDisplay || 'both') !== 'none') return true;
-    return ci !== nextVisibleColOf('core:0');
-  }
-  if (edge === 'right') {
-    if (!wireModeBoth()) return false;
-    for (let i = ci + 1; i < COLS.length; i += 1) {
-      if (!S.hiddenCols.has(i)) return true;
-    }
-    return false;
-  }
-  return false;
+  return edge === 'left' || edge === 'right';
 }
 
 /** 某列当前在 posMap 中的节点 key 列表。 */
@@ -1094,6 +1079,12 @@ export function portPoint(pos, key, side) {
   const cx = pos.x + pos.w / 2;
   const cy = pos.y + pos.h / 2;
   const inset = 1 * grow * S.K;
+  // 上下端口：同列 / 近垂直连线用（取卡片上缘中点 / 下缘中点）
+  if (side === 'top' || side === 'bottom') {
+    const hh = pos.h * grow;
+    const y = side === 'top' ? cy - hh / 2 + inset : cy + hh / 2 - inset;
+    return [cx, y];
+  }
   /*
    * side：'left'/'right' 显式取边；'s' 源端（默认右缘）、't' 目标端（默认左缘）。
    * 圆心端口永远在右侧（圆心→首列）。
@@ -1265,8 +1256,21 @@ export function wireEnds(r) {
   const a = endpointOf(srcKey);
   const b = endpointOf(dstKey);
   if (!a || !b) return null;
-  const [x1, y1] = portPoint(a, srcKey, rtl ? 'left' : 'right');
-  const [x2, y2] = portPoint(b, dstKey, rtl ? 'right' : 'left');
+  // 端点侧：**只有同列连线**走上下端口（列内边），其余一律左右缘（跨列绝不因上下错位改用上下端口）。
+  // 同列判定用构建期存好的列号（r.ciA/r.ciB），这里不再每帧对 key 做正则解析。
+  let s1;
+  let s2;
+  const sameCol = r.ciA != null && r.ciA >= 0 && r.ciA === r.ciB;
+  if (!a.core && !b.core && sameCol) {
+    const aAbove = (a.y + a.h / 2) <= (b.y + b.h / 2);
+    s1 = aAbove ? 'bottom' : 'top';
+    s2 = aAbove ? 'top' : 'bottom';
+  } else {
+    s1 = rtl ? 'left' : 'right';
+    s2 = rtl ? 'right' : 'left';
+  }
+  const [x1, y1] = portPoint(a, srcKey, s1);
+  const [x2, y2] = portPoint(b, dstKey, s2);
   return { rtl, srcKey, dstKey, a, b, x1, y1, x2, y2 };
 }
 
@@ -1697,13 +1701,12 @@ export function drawPorts() {
   }
   if (S.OPTIONS.showWires && S.OPTIONS.showWireCreate && S.wireDrag) {
     const d = S.wireDrag;
-    const targetSide = d.dir === 'rtl' ? 'right' : 'left';
-    keysOfCol(d.targetCi).forEach(k => {
-      const p = portPosOf(k, targetSide);
-      if (!p) return;
-      const hot = k === d.overKey;
-      drawPortDot(p[0] - LOX, p[1] - LOY, hot ? 0x1d56c8 : nodeThemeColor(k), hot ? 1 : 0.85, (hot ? 4.8 : 3.4) * S.K);
-    });
+    // 任意图：目标不限定列，只给「当前悬停目标」一个吸附提示点
+    if (d.overKey) {
+      const targetSide = d.dir === 'rtl' ? 'right' : 'left';
+      const p = portPosOf(d.overKey, targetSide) || portPosOf(d.overKey, 'left');
+      if (p) drawPortDot(p[0] - LOX, p[1] - LOY, 0x1d56c8, 1, 4.8 * S.K);
+    }
     const src0 = portPosOf(d.fromKey, d.edge || 'right') || [d.sx, d.sy]; // 世界坐标
     const src = [src0[0] - LOX, src0[1] - LOY];
     const dcx = d.cx - LOX;
@@ -2177,8 +2180,7 @@ export function endNodeDrag() {
   // 卡片纹理按「列号 + 下标」烘焙（key = n<ci>_<ii>）：items 顺序变了必须**先重烘该列纹理**，
   // 再重建精灵 —— 否则新下标拿到的还是旧下标那张图，内容 / 样式（形状、底色、背景图）不会跟着换位。
   rebuildColumnTextures(dn.ci);
-  // 关系也按下标存（relNext / coreLinks）：同步索引并重建连线，否则连线还挂在旧下标上
-  remapColumnOrder(dn.ci, dn.from, dn.over);
+  // 边按 node.id 存：换序只改下标映射，id 不变 → rebuildNodeIndex + 重建即可，无需重映射边
   buildRelations();
   rebuildColumnNodes(dn.ci);
   S.focusSig = '';

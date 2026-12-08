@@ -100,12 +100,10 @@ export default {
   },
   computed: {
     pageHeaderItems() {
-      const cols = (this.graphData && this.graphData.cols) || [];
-      return cols.slice(0, 3).map((c) => ({ label: c.name, value: c.items.length, unit: '个' }));
+      return this._colCounts().slice(0, 3).map((c) => ({ label: c.name, value: c.count, unit: '个' }));
     },
     pageFooterItems() {
-      const cols = (this.graphData && this.graphData.cols) || [];
-      return cols.slice(-2).map((c) => ({ label: c.name, value: c.items.length, unit: '个' }));
+      return this._colCounts().slice(-2).map((c) => ({ label: c.name, value: c.count, unit: '个' }));
     }
   },
   created() {
@@ -128,6 +126,17 @@ export default {
     }
   },
   methods: {
+    /* 按列统计节点数（graphData = { columns, nodes, links }），供页头/页尾总览条 */
+    _colCounts() {
+      const g = this.graphData || {};
+      const cols = g.columns || [];
+      const counts = {};
+      (g.nodes || []).forEach((n) => {
+        const k = String(n.column);
+        counts[k] = (counts[k] || 0) + 1;
+      });
+      return cols.map((c) => ({ name: c.name, count: counts[String(c.id)] || 0 }));
+    },
     onGraphReady() {
       this.loading = false;
     },

@@ -116,10 +116,10 @@ import { startEngine, makeSampleCols } from '@graph/radial-graph/core';
 | `selection-change` | 多选 / 单选 / 列头全选 | `{ ci, keys }` |
 | `column-action` | 列头 / 空列「新增 · 导入 · 导出」 | `{ action, ci, column }`，页面打开自定义窗口 |
 | `column-visibility` | 列显示 / 隐藏 | |
-| `wire-create` / `wire-delete` | 连线创建 / 删除 | `wire-create` 含 `direction`（ltr 写 relNext / rtl 写 relPrev）；`wire-delete` 也带 direction |
+| `wire-create` / `wire-delete` | 连线创建 / 删除 | 均含 `from` / `to`（node.id）、`direction`（ltr/rtl/both）|
 | `import-request` | 右下角「导入」 | 监听后不再弹默认文件选择器，页面开自定义导入窗口 |
 | `export-request` | 右下角「导出」 | 监听后不再打开内置导出弹窗 |
-| `graph-import` | 默认导入解析完成 | `{ cols }` |
+| `graph-import` | 默认导入解析完成 | `{ columns?, nodes, links }` |
 | `export-success` / `export-error` / `export-cancelled` | 内置导出结果 | |
 | `loading-start` / `loading-progress` / `loading-end` | 加载层显示 / 进度 / 收起 | `loading-progress` 按整数百分比去重，含 phase / detail |
 | `view-change` / `graph-ready` | 视图变化 / 引擎就绪 | |
@@ -128,91 +128,86 @@ import { startEngine, makeSampleCols } from '@graph/radial-graph/core';
 
 ```js
 {
-  cols: [Column, Column, ...],   // 数组顺序 = 列从左到右的顺序
-  counts?: Object                // 可选，页面自用统计（总览数量等），引擎不依赖
+  columns?: [Column, Column, ...], // 可选：列样式 / 顺序（圆心外的每一环）；省略时按 node.column 首现顺序派生
+  nodes: [Node, Node, ...],        // 节点；每个 node.column 决定它落在哪一环
+  links: [Link, Link, ...],        // 全局边表，按 node.id 连接（可任意拓扑）
+  counts?: Object                  // 可选，页面自用统计，引擎不依赖
 }
 ```
 
-**Column（列）**
+**Column（列 / 环样式）** —— 仅样式与顺序，不含节点
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `id` | string | 建议 | 列标识（导入导出、`wire-delete-exclude`、`column-add` 按它匹配） |
+| `id` | string | 建议 | 列标识（node.column 按它匹配；导入导出、`wire-delete-exclude` 按它匹配） |
 | `name` | string | 是 | 列头名称 |
 | `type` | `'point' \| 'task' \| 'path'` | 是 | 节点卡片样式类型 |
-| `speed` | number | 否 | 该列滚动速度倍率（默认 1，与全局 `contentSpeed` 相乘） |
-| `items` | Item[] | 是 | 该列节点数组（数组顺序 = 列内顺序） |
+| `speed` | number | 否 | 该列滚动速度倍率（默认 1） |
 | `cardWidth` | number | 否 | 该列卡片宽度（逻辑 px；设置弹窗里的按列宽度优先） |
-| `relNext` | number[][] | 否 | `relNext[i]` = 本列第 i 个节点连到**下一列**的节点下标数组；缺省/空 = 无连线 |
-| `coreLinks` | number[] | 否 | **仅首列**：圆心连到首列哪些节点的下标；缺省 = 不连圆心 |
-| `actions` / `columnActions` | string[] | 否 | 覆盖该列可用的新增/导入/导出等动作（不传用全局配置） |
-| `actionLabels` | Object | 否 | 覆盖节点操作段文案，如 `{ jump: '查看图谱' }` |
 
-**Item（节点）** —— 除 `name` 外都可选
+**Node（节点）** —— 除 `id` / `column` / `name` 外都可选
 
-| 字段 | 类型 | 说明 |
-| --- | --- | --- |
-| `id` | string | 节点标识（导出 / 详情接口用） |
-| `name` | string | 卡片标题 |
-| `fullName` | string | 全名（详情 / 搜索展示） |
-| `sub` | string | 副行文字（如「3 个主题 · 6 个事项」） |
-| `badge` | string | 次要标签 |
-| `cardTag` | string | 分类 / 眉标：普通皮肤是右上角胶囊；异型海报皮肤是左上小字（`tab` 位于凸起下方） |
-| `meta` | string | 附加说明行；异型海报皮肤下渲染成按钮文案 |
-| `footnote` | string | 异型海报皮肤按钮下方的小字（如票券日期；不传不显示） |
-| `count` | number | 数量（卡内数字） |
-| `skin` | string \| Object | 单节点皮肤覆盖：形状名（`pill / square / irregular / ticket / stack / tab / fold / organic / train`），或 `{ shape, bg, bgTop, bgBottom, title, sub, meta, border, radius, decor, poster, tagText, thumb }` |
-| `raw` | Object | 原始业务对象，原样透传（详情 / 自定义操作可读） |
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `id` | string | 是 | 节点唯一标识；`links` 用它连接（重排稳定，建议持久化 id） |
+| `column` | string \| number | 是 | 落在哪一环：优先匹配 `columns[].id`，列省略时按首次出现顺序派生 |
+| `name` / `fullName` / `sub` / `badge` / `cardTag` / `meta` / `footnote` / `count` | - | 否 | 卡片文案（语义同旧版 Item） |
+| `skin` | string \| Object | 否 | 单节点皮肤覆盖（形状名或完整皮肤对象） |
+| `raw` | Object | 否 | 原始业务对象，原样透传 |
 
-节点卡片皮肤（`node-skin`）除 `glass / light / dark` 外还有 6 种异型：`ticket` 票券齿孔、`stack` 柔和层叠、`tab` 标签凸起、`fold` 切角折页、`organic` 有机软边、`train` 列车车头。它们使用**海报式排版**：`cardTag` 眉标、`name` 大标题、`sub` 说明、`meta` 按钮、`footnote` 脚注、插画（皮肤自带 `stamp / stopwatch / notebook / document / coffee / train` 资源）。异型皮肤默认使用对应形状，单个节点仍可用 `skin` 覆盖（同一列可混用）。
+**Link（边）**
 
-列数据还可写 `cardWidth`（逻辑 px）直接指定该列卡片宽度，设置弹窗里的按列宽度优先于它。
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `from` | string | 是 | 源节点 `id`；也可用保留端点 `'core:0'` 表示圆心 |
+| `to` | string | 是 | 目标节点 `id`（或 `'core:0'`） |
+| `dir` | `'ltr' \| 'rtl' \| 'both'` | 否 | 缺省/`both` = 无向；`ltr`/`rtl` = 单向（仅影响视觉端口方向） |
+| `kind` | string | 否 | `'core'`（圆心关联，视觉用核心蓝）或 `'normal'`（默认） |
 
-**为什么根是 `{ cols }` 而不是裸数组**
+**任意图能力**
 
-可放 `counts` 等附加字段；与导入 / 导出 JSON 同构（导出的就是 `{ cols: [...] }`，可再导入）；
-组件签名以后加字段不用改。导入的 JSON 文件两种都接受（裸数组或 `{ cols }`），组件 `graph-data` prop 需 `{ cols }`。
+连线按 `node.id` 全局存储，不再受限「只连相邻列 / 只按下标」。支持：
 
-**连线规则**
-
-连线数据都按数组下标定义：`relNext` 表示左→右，`relPrev` 表示右→左；`ctrlOptions.wireDirection` 控制允许哪些方向：
-
-| 规则 | 说明 |
+| 能力 | 说明 |
 | --- | --- |
-| 圆心 → 首列 | `cols[0].coreLinks`：圆心连到首列哪些节点 |
-| 列 → 下一列（左→右） | `cols[ci].relNext`：`relNext[i]` = 本列第 i 个节点连到下一列的下标数组 |
-| 列 → 上一列（右→左） | `cols[ci].relPrev`：`relPrev[i]` = 本列第 i 个节点连到上一列的下标数组；仅在 `wireDirection='both'` 时渲染/建连 |
-| 相邻列 | relNext 连 `ci+1`、relPrev 连 `ci-1`，不跨列；一对多 / 多对一都支持 |
-| 去重 | 重复关系自动去重 |
-| 缺省 | 字段缺省或空数组 = 无连线 |
-| 隐藏列穿透 | 图例隐藏中间列后，两端自动直连，不会断线 |
-| 方向配置 | `ctrlOptions.wireDirection`：`ltr` 仅左→右（默认）/ `both` 同时允许左→右 + 右→左；圆心→首列始终左→右 |
-| 节点 key | `c{列号}i{行号}`，圆心固定 `core:0`（事件 / 导出同格式） |
-| 换序同步 | 列内拖拽换序后，组件自动重排 `relNext` 行/值与 `coreLinks`，并重建连线 |
+| 跨层跳边 | 一个节点可连到任意其它列（或同列的）节点 |
+| 列内边 | 同一列的节点之间可连（沿卡片上下缘走线） |
+| 环 / 无向 | 允许成环；`dir: 'both'` 无向边，高亮双向可达 |
+| 圆心关联 | `links` 里用 `from`/`to` = `'core:0'` 表示圆心到节点 |
+| 隐藏列穿透 | 图例隐藏某列后，穿过它的边自动收缩到可见端点（隐藏列 `x → 隐藏 → y` 显示为 `x → y`，带防爆上限） |
+| 去重 | 重复（含无向反向）边自动去重 |
 
 **运行时增删**
 
-- 端口拖拽新建：`ltr` 模式下从右缘拖向下一列（写 `relNext`）；`both` 模式下还可从左缘拖向上一列（写 `relPrev`）。同列 / 跨列 / 自连会提示；
-  成功后进入内存 `extraRels` 并抛 `wire-create({ fromKey, toKey, fromCi, toCi, direction })`；
-- 连线中点红 ✕ 删除：记录到内存 `removedRels`（本会话不再画），抛
-  `wire-delete({ aKey, bKey, fromCi, toCi, kind })`（`kind: 'core' | 'normal'`）；
-- 这两个修改只在当前会话生效；页面在事件里调后端保存，成功后重新下发 `graph-data`
-  （推荐由关系表生成 `relNext`，避免下标漂移）。
+- 端口拖拽新建：可从任意可见节点连到任意可见节点；成功后进入内存 `extraRels`（按 id）并抛
+  `wire-create({ from, to, fromKey, toKey, fromCi, toCi, direction, kind })`；
+- 连线中点红 ✕ 删除：记录到内存 `removedRels`（按 id 对，本会话不再画），抛
+  `wire-delete({ from, to, aKey, bKey, fromCi, toCi, kind, direction })`；
+- 这两个修改只在当前会话生效；页面在事件里调后端保存，成功后重新下发 `graph-data`。
 
 ```js
-// 最小示例：两列、首列两个节点连圆心、每个连到下一列一个
+// 最小示例：两列，首列两个节点连圆心，各连到下一列
 {
-  cols: [
-    { id: 'a', name: '分组', type: 'point',
-      items: [{ id: 'a1', name: '分组 A' }, { id: 'a2', name: '分组 B' }],
-      relNext: [[0], [1]], coreLinks: [0, 1] },
-    { id: 'b', name: '事项', type: 'task',
-      items: [{ id: 'b1', name: '事项 1' }, { id: 'b2', name: '事项 2' }] }
+  columns: [
+    { id: 'a', name: '分组', type: 'point' },
+    { id: 'b', name: '事项', type: 'task' }
+  ],
+  nodes: [
+    { id: 'a1', column: 'a', name: '分组 A' },
+    { id: 'a2', column: 'a', name: '分组 B' },
+    { id: 'b1', column: 'b', name: '事项 1' },
+    { id: 'b2', column: 'b', name: '事项 2' }
+  ],
+  links: [
+    { from: 'core:0', to: 'a1', kind: 'core' },
+    { from: 'core:0', to: 'a2', kind: 'core' },
+    { from: 'a1', to: 'b1', dir: 'ltr' },
+    { from: 'a2', to: 'b2', dir: 'ltr' }
   ]
 }
 ```
 
-示例：`packages/radial-graph/core/demo/makeSampleCols.js`；压测生成器：`packages/radial-graph/core/demo/makeStressCols.js`。
+示例：`packages/radial-graph/core/demo/makeSampleCols.js`（相邻列 + 圆心）；压测生成器：`packages/radial-graph/core/demo/makeStressCols.js`。
 
 ## 说明
 

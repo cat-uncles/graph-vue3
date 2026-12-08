@@ -537,6 +537,11 @@ function cardContentH(ci, ii, type, item, cardH) {
  */
 let CARD_H_CACHE = new WeakMap();
 let CARD_SIZE_CACHE = new WeakMap();
+/* 纹理/尺寸缓存键：压测/皮肤数据多节点共享同一模板对象（每个只占一个 id），
+ * 用 __tpl 指回模板，使同模板的多节点只测量一次（否则 10 万个唯一对象各测一遍会卡死）。 */
+function cacheKeyOf(item) {
+  return (item && item.__tpl) || item;
+}
 export function resetCardHeightCache() {
   CARD_H_CACHE = new WeakMap();
   CARD_SIZE_CACHE = new WeakMap();
@@ -553,8 +558,9 @@ export function nodeCardHeight(ci, ii, item) {
   const minH = clampH(value);
   const W = Math.round(c.cardW != null ? c.cardW : nodeCardWidth(ci));
   const useCache = item && typeof item === 'object';
+  const ck = useCache ? cacheKeyOf(item) : null;
   if (useCache) {
-    const hit = CARD_H_CACHE.get(item);
+    const hit = CARD_H_CACHE.get(ck);
     // 数字比较，避免 10 万 / 100 万次调用各拼一个字符串 key
     if (hit && hit.ci === ci && hit.W === W && hit.minH === minH) return hit.h;
   }
@@ -571,7 +577,7 @@ export function nodeCardHeight(ci, ii, item) {
   const need = Math.max(minH, cardContentH(ci, ii, c.type, item, h0) + pad[0] + pad[1] + extraY);
   // 文字实在太多时继续撑开（只受 NODE_H_FIT_MAX 防爆上限约束），绝不裁字
   const h = Math.min(NODE_H_FIT_MAX, need);
-  if (useCache) CARD_H_CACHE.set(item, { ci, W, minH, h });
+  if (useCache) CARD_H_CACHE.set(ck, { ci, W, minH, h });
   return h;
 }
 
@@ -1076,12 +1082,13 @@ export function cardSize(ci, ii) {
   // 同一 item 反复问尺寸（构建 / 重排 / 绘制）直接复用结果对象；压测整列共用一个 item 时，
   // 100 万次调用只剩个位数分配。调用方只读 w/h，共享对象安全。
   const useCache = item && typeof item === 'object';
+  const ck = useCache ? cacheKeyOf(item) : null;
   if (useCache) {
-    const hit = CARD_SIZE_CACHE.get(item);
+    const hit = CARD_SIZE_CACHE.get(ck);
     if (hit && hit.ci === ci && hit.w === w) return hit.size;
   }
   const size = { w, h: Math.round(nodeCardHeight(ci, ii, item) * NODE_SCALE) };
-  if (useCache) CARD_SIZE_CACHE.set(item, { ci, w, size });
+  if (useCache) CARD_SIZE_CACHE.set(ck, { ci, w, size });
   return size;
 }
 
@@ -1403,9 +1410,11 @@ function itemsRepeated(c) {
   const items = c.items;
   let flag = false;
   if (Array.isArray(items) && items.length > 1 && items[0] && typeof items[0] === 'object') {
+    // 用缓存键判定：压测/皮肤节点各自唯一但共享同一模板（__tpl）→ 视为重复、可共享纹理
+    const k0 = cacheKeyOf(items[0]);
     const lim = Math.min(items.length, 64);
     for (let k = 1; k < lim; k++) {
-      if (items[k] === items[0]) { flag = true; break; }
+      if (cacheKeyOf(items[k]) === k0) { flag = true; break; }
     }
   }
   c.__itemsRepeated = flag;
@@ -1431,13 +1440,14 @@ export function texFor(ci, ii) {
     const H = Math.round(nodeCardHeight(ci, ii, item));
     const thumb = nodeThumbOf(ci, ii, S.THEME && S.THEME.node, item) || '';
     variant = ci + '|' + W + '|' + H + '|' + thumb;
-    shareMap = NODE_TEX_SHARE.get(item);
+    const shareKey = cacheKeyOf(item); // __tpl → 同模板节点共享一张纹理
+    shareMap = NODE_TEX_SHARE.get(shareKey);
     if (shareMap) {
       const shared = shareMap.get(variant);
       if (shared) return shared;
     } else {
       shareMap = new Map();
-      NODE_TEX_SHARE.set(item, shareMap);
+      NODE_TEX_SHARE.set(shareKey, shareMap);
     }
   }
   const tex = bakeNodeTexture(ci, ii);

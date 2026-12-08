@@ -189,7 +189,7 @@ import {
   DEFAULT_EXPORT_SCALE,
   DEFAULT_SVG_SIZE
 } from '@graph/radial-graph/core/export/exportScales';
-import { graphToSources, selectionToCols, canvasToBlob } from '@graph/radial-graph/core/export/adapters';
+import { graphToSources, selectionToGraph, canvasToBlob } from '@graph/radial-graph/core/export/adapters';
 import { beginExportProgress } from '@graph/radial-graph/core/export/beginExportProgress';
 import { setExportProgress } from '@graph/radial-graph/core/export/setExportProgress';
 import { endExportProgress } from '@graph/radial-graph/core/export/endExportProgress';
@@ -438,115 +438,44 @@ async function zipBlobFiles(files) {
   return zip.generateAsync({ type: 'blob', compression: 'STORE' });
 }
 
-/** 从子集列里取某个节点的链路（祖先 + 自己 + 后代），列结构保留 */
-function extractChainCols(cols, target) {
-  const posKey = (ci, i) => ci + ':' + i;
-  const keep = cols.map(() => new Set());
-  keep[target.ci].add(target.i);
-
-  const forwardSeen = new Set([posKey(target.ci, target.i)]);
-  const forwardQueue = [target];
-  while (forwardQueue.length) {
-    const cur = forwardQueue.shift();
-    const next = (cols[cur.ci] && cols[cur.ci].relNext) || [];
-    (next[cur.i] || []).forEach(j => {
-      const key = posKey(cur.ci + 1, j);
-      if (forwardSeen.has(key)) return;
-      forwardSeen.add(key);
-      keep[cur.ci + 1].add(j);
-      forwardQueue.push({ ci: cur.ci + 1, i: j });
-    });
-  }
-
-  const reverse = cols.map(() => new Map());
-  cols.forEach((col, ci) => {
-    const next = (col && col.relNext) || [];
-    next.forEach((targets, i) => {
-      (targets || []).forEach(j => {
-        if (!reverse[ci + 1].has(j)) reverse[ci + 1].set(j, []);
-        reverse[ci + 1].get(j).push({ ci: ci, i: i });
-      });
-    });
+/** 从子图里取某节点的链路（祖先 + 自己 + 后代），返回 {columns,nodes,links} 子集。 */
+function extractChainGraph(graph, targetId) {
+  const nodesIn = (graph && graph.nodes) || [];
+  const columnsIn = (graph && graph.columns) || [];
+  const linksIn = (graph && graph.links) || [];
+  const target = String(targetId);
+  const fwd = new Map();
+  const rev = new Map();
+  const add = (m, a, b) => { let arr = m.get(a); if (!arr) { arr = []; m.set(a, arr); } arr.push(b); };
+  linksIn.forEach((l) => {
+    const f = String(l.from);
+    const t = String(l.to);
+    add(fwd, f, t);
+    add(rev, t, f);
+    if (l.dir === 'both') { add(fwd, t, f); add(rev, f, t); }
   });
-  const backwardSeen = new Set([posKey(target.ci, target.i)]);
-  const backwardQueue = [target];
-  while (backwardQueue.length) {
-    const cur = backwardQueue.shift();
-    const parents = reverse[cur.ci].get(cur.i) || [];
-    parents.forEach(parent => {
-      const key = posKey(parent.ci, parent.i);
-      if (backwardSeen.has(key)) return;
-      backwardSeen.add(key);
-      keep[parent.ci].add(parent.i);
-      backwardQueue.push(parent);
-    });
-  }
-
-  const posMap = new Map();
-  const outCols = cols.map((col, ci) => {
-    const idxs = [];
-    for (let i = 0; i < ((col && col.items) || []).length; i += 1) {
-      if (keep[ci].has(i)) idxs.push(i);
-    }
-    idxs.forEach((i, pos) => posMap.set(posKey(ci, i), { ci: ci, i: pos }));
-    return {
-      id: col.id,
-      name: col.name,
-      type: col.type,
-      speed: col.speed,
-      loop: col.loop,
-      items: idxs.map(i => col.items[i]),
-      relNext: idxs.map(() => []),
-      relPrev: idxs.map(() => []),
-      coreLinks: []
-    };
-  });
-
-  cols.forEach((col, ci) => {
-    const next = (col && col.relNext) || [];
-    for (let i = 0; i < ((col && col.items) || []).length; i += 1) {
-      if (!keep[ci].has(i)) continue;
-      const fromPos = posMap.get(posKey(ci, i));
-      if (!fromPos) continue;
-      (next[i] || []).forEach(j => {
-        if (!keep[ci + 1].has(j)) return;
-        const toPos = posMap.get(posKey(ci + 1, j));
-        if (toPos) outCols[ci].relNext[fromPos.i].push(toPos.i);
+  const keep = new Set([target]);
+  const walk = (adj) => {
+    const seen = new Set([target]);
+    const q = [target];
+    while (q.length) {
+      const cur = q.shift();
+      (adj.get(cur) || []).forEach((n) => {
+        if (seen.has(n)) return;
+        seen.add(n);
+        keep.add(n);
+        q.push(n);
       });
     }
-  });
+  };
+  walk(fwd);
+  walk(rev);
 
-  /* 反向（右→左）：只保留两端都在链路里的 relPrev 边，不扩大链路范围 */
-  cols.forEach((col, ci) => {
-    if (ci <= 0) return;
-    const prev = (col && col.relPrev) || [];
-    for (let i = 0; i < ((col && col.items) || []).length; i += 1) {
-      if (!keep[ci].has(i)) continue;
-      const toPos = posMap.get(posKey(ci, i));
-      if (!toPos) continue;
-      (prev[i] || []).forEach(j => {
-        if (!keep[ci - 1].has(j)) return;
-        const fromPos = posMap.get(posKey(ci - 1, j));
-        if (fromPos) outCols[ci].relPrev[toPos.i].push(fromPos.i);
-      });
-    }
-  });
-
-  if (outCols.length && cols[0]) {
-    const idxs = [];
-    for (let i = 0; i < (cols[0].items || []).length; i += 1) if (keep[0].has(i)) idxs.push(i);
-    outCols[0].coreLinks = (cols[0].coreLinks || [])
-      .filter(i => keep[0].has(i))
-      .map(i => idxs.indexOf(i))
-      .filter(pos => pos >= 0);
-  }
-
-  /* 去掉链路末尾的空列（选中范围里排在链路上的节点之后、本身没有链上节点的列） */
-  while (outCols.length && (!outCols[outCols.length - 1].items || outCols[outCols.length - 1].items.length === 0)) {
-    outCols.pop();
-  }
-
-  return outCols;
+  const nodes = nodesIn.filter(n => keep.has(String(n.id)));
+  const links = linksIn.filter(l => keep.has(String(l.from)) && keep.has(String(l.to)));
+  const colsWithNodes = new Set(nodes.map(n => String(n.column)));
+  const columns = columnsIn.filter(c => colsWithNodes.has(String(c && c.id)));
+  return { columns: columns, nodes: nodes, links: links };
 }
 
 /** 没配 exportFields 时，能力图谱里这几项自动作为属性列候选（节点上真有才显示） */
@@ -556,27 +485,12 @@ const DEFAULT_FIELD_CANDIDATES = [
   { key: 'requirement', label: '要求程度', field: 'requirement' }
 ];
 
-/** radialGraph 的 { cols } → 导出选择面板的列 / 节点（节点带上卡片属性，列表更好认） */
+/** radialGraph 的 { columns, nodes, links } → 导出选择面板的列 / 节点（节点已带卡片属性） */
 function buildExportOptions(graphData) {
   const sources = graphToSources(graphData);
-  const cols = (graphData && graphData.cols) || [];
-  const nodes = sources.nodes.map(node => {
-    const matched = /^c(\d+)i(\d+)$/.exec(node.id);
-    if (!matched) return node;
-    const col = cols[Number(matched[1])];
-    const item = col && Array.isArray(col.items) ? col.items[Number(matched[2])] : null;
-    if (!item) return node;
-    return Object.assign({}, item, node, {
-      badge: item.badge || '',
-      tags: Array.isArray(item.tags) ? item.tags : undefined,
-      abilityType: item.abilityType || '',
-      generality: item.generality || '',
-      requirement: item.requirement || ''
-    });
-  });
   return {
     columns: sources.columns.map(column => ({ key: column.key, label: column.label })),
-    nodes
+    nodes: sources.nodes
   };
 }
 
@@ -1195,7 +1109,7 @@ export default {
     },
     /** 搜索框占位文案：按实际列头拼接（如「搜索二级学院 / 对标产业 / 合作企业」） */
     searchPlaceholder() {
-      const cols = (this.graphData && this.graphData.cols) || [];
+      const cols = (this.graphData && this.graphData.columns) || [];
       const names = cols.map(c => c && c.name).filter(Boolean);
       const prefix = DISPLAY_TEXTS.search.placeholderPrefix;
       return names.length ? prefix + names.join(' / ') : prefix;
@@ -1259,8 +1173,7 @@ export default {
 
     /** 当前节点总数（auto 加载阈值用） */
     nodeCount() {
-      const cols = (this.graphData && this.graphData.cols) || [];
-      return cols.reduce((sum, col) => sum + ((col && Array.isArray(col.items)) ? col.items.length : 0), 0);
+      return (this.graphData && Array.isArray(this.graphData.nodes)) ? this.graphData.nodes.length : 0;
     },
     /** 加载层配置：DEFAULT_CTRL ← ctrlOptions ← 设置面板 overrides；文案空则回落 DISPLAY_TEXTS */
     loadingConfig() {
@@ -1609,7 +1522,7 @@ export default {
       }
     },
     graphData(val) {
-      if (!val || !Array.isArray(val.cols) || !val.cols.length) return;
+      if (!val || !Array.isArray(val.nodes) || !val.nodes.length) return;
       // 构建中换数据：只记「有新数据」，等本轮构建收尾后再应用最新一份
       if (this.build.active) {
         this.pendingGraphData = true;
@@ -1621,7 +1534,7 @@ export default {
       }
       const apply = () => {
         if (!this.engine) return;
-        this.engine.setGraphData(val.cols, { keepView: this.effBool('keepViewOnDataChange') });
+        this.engine.setGraphData(val, { keepView: this.effBool('keepViewOnDataChange') });
       };
       if (this.shouldShowBuildOverlay) {
         // 先让加载层画出来，再执行同步重排；返回后再补完成态
@@ -1665,13 +1578,6 @@ export default {
     }
   },
   methods: {
-    /** 页头 / 页尾条目变化：交给引擎重绘（条带是画布内容，不再走 DOM） */
-    syncPageBarItems() {
-      if (this.engine && this.engine.setPageBarItems) {
-        this.engine.setPageBarItems(this.pageHeaderItems, this.pageFooterItems);
-      }
-    },
-
     /**
      * Vue 3 没有 $listeners：未声明的监听器会挂在 $attrs 上（onWireDelete / onViewChange ...），
      * 用它判断页面是否监听了某个事件，避免无谓地接引擎回调。兼容数组形式的监听器。
@@ -1681,13 +1587,22 @@ export default {
       const v = this.$attrs && this.$attrs[camel];
       return typeof v === 'function' || (Array.isArray(v) && v.length > 0);
     },
+    /** 页头 / 页尾条目变化：交给引擎重绘（条带是画布内容，不再走 DOM） */
+    syncPageBarItems() {
+      if (this.engine && this.engine.setPageBarItems) {
+        this.engine.setPageBarItems(this.pageHeaderItems, this.pageFooterItems);
+      }
+    },
     /** 右下角「导入」：把解析后的列数据换成新的 graphData，watch 会驱动引擎重建 */
     applyImportedGraph(payload) {
-      const cols = (payload && payload.cols) || [];
-      if (!cols.length) return;
-      const len = (i) => (cols[i] && Array.isArray(cols[i].items) ? cols[i].items.length : 0);
-      this.graphData = { cols, counts: { academies: len(0), industries: len(1), companies: len(2) }};
-      this.$emit('graph-import', { cols });
+      if (!payload || !Array.isArray(payload.nodes) || !payload.nodes.length) return;
+      const next = {
+        columns: Array.isArray(payload.columns) ? payload.columns : undefined,
+        nodes: payload.nodes,
+        links: Array.isArray(payload.links) ? payload.links : []
+      };
+      this.graphData = next;
+      this.$emit('graph-import', next);
     },
     /**
      * 节点「详情」：
@@ -1902,10 +1817,9 @@ export default {
       if (!this.pendingGraphData) return;
       this.pendingGraphData = false;
       const d = this.graphData;
-      if (!d || !Array.isArray(d.cols) || !d.cols.length) return;
-      const cols = d.cols;
+      if (!d || !Array.isArray(d.nodes) || !d.nodes.length) return;
       this.$nextTick(() => {
-        if (this.engine) this.engine.setGraphData(cols, { keepView: this.effBool('keepViewOnDataChange') });
+        if (this.engine) this.engine.setGraphData(d, { keepView: this.effBool('keepViewOnDataChange') });
       });
     },
     /** 设置面板：界面 / 主题 / 导出 / 圆心 等运行期覆盖（受 props 硬上限约束） */
@@ -2071,7 +1985,7 @@ export default {
     start() {
       if (this.engine || this.starting) return;
       const data = this.graphData;
-      if (!data || !Array.isArray(data.cols) || !data.cols.length) return;
+      if (!data || !Array.isArray(data.nodes) || !data.nodes.length) return;
       if (this.shouldShowBuildOverlay) {
         // 先画加载层，再让同步构建开始（构建期间主线程被占，无法再重绘）
         this.beginBuildOverlay();
@@ -2089,10 +2003,10 @@ export default {
       this.starting = false;
       if (this.engine) return;
       const data = this.graphData;
-      if (!data || !Array.isArray(data.cols) || !data.cols.length) return;
+      if (!data || !Array.isArray(data.nodes) || !data.nodes.length) return;
       // 子组件已渲染，DOM 中存在 #board / #ctrlModal 等节点
       this.engine = startEngine({
-        cols: data.cols,
+        graphData: data,
         ctrl: this.effectiveCtrlOptions(),
         /* 页头 / 页尾总览条条目：引擎直接画在画布内容里（与图谱同坐标 / 同裁剪） */
         pageHeaderItems: this.pageHeaderItems,
@@ -2174,7 +2088,7 @@ export default {
       if (this.rgHasListener('column-visibility')) {
         this.$emit('column-visibility', {
           hidden: this.getHiddenCols(),
-          total: Array.isArray(this.graphData && this.graphData.cols) ? this.graphData.cols.length : 0,
+          total: Array.isArray(this.graphData && this.graphData.columns) ? this.graphData.columns.length : 0,
           colors: this.getColumnColors()
         });
       }
@@ -2240,9 +2154,9 @@ export default {
      */
     async runExport(selection, format, scale, mode) {
       if (this.exporting) return;
-      const cols = (this.graphData && this.graphData.cols) || [];
+      const graph = (this.graphData && Array.isArray(this.graphData.nodes)) ? this.graphData : { nodes: [], links: [] };
       const key = format === 'excel' ? 'xlsx' : format;
-      if (!cols.length) {
+      if (!graph.nodes.length) {
         this.$emit('export-error', { format: key, error: new Error('当前没有可导出的内容') });
         return;
       }
@@ -2252,7 +2166,6 @@ export default {
       const base = String(this.eff('exportName') || '能力图谱').replace(/[\\/:*?"<>|]/g, '_') || '能力图谱';
       const fields = this.exportFieldDefs;
       const engine = this.engine;
-      const graphData = { cols: cols };
       const picked = mode === 'live' ? null : selection;
       let outcome = 'success';
 
@@ -2265,10 +2178,10 @@ export default {
 
         if (key === 'xlsx' || key === 'word' || key === 'xmind') {
           setExportProgress('正在生成 ' + name + '…', 25);
-          let data = graphData;
+          let data = graph;
           if (mode === 'live' && engine && engine.getLiveGraphData) {
             const live = engine.getLiveGraphData();
-            if (live && live.cols && live.cols.length) data = { cols: live.cols };
+            if (live && Array.isArray(live.nodes) && live.nodes.length) data = live;
           }
           const opts = {
             graphData: data,
@@ -2283,13 +2196,13 @@ export default {
           else await exportXmind(opts);
         } else if (key === 'json') {
           setExportProgress('正在生成 JSON…', 25);
-          let data = graphData;
+          let data = graph;
           if (mode === 'live' && engine && engine.getLiveGraphData) {
             const live = engine.getLiveGraphData();
-            if (live && live.cols && live.cols.length) data = { cols: live.cols };
+            if (live && Array.isArray(live.nodes) && live.nodes.length) data = live;
           } else if (mode !== 'live' && selection) {
-            const subset = selectionToCols(cols, selection);
-            if (subset.cols.length) data = { cols: subset.cols };
+            const subset = selectionToGraph(graph, selection);
+            if (subset.nodes.length) data = subset;
           }
           exportJson({ graphData: data, filename: base + '.json' });
         } else {
@@ -2337,23 +2250,23 @@ export default {
       let restore = null;
       let rendered = false;
       /* restore 缺失时的兜底数据：页面给了 graphData 用它，否则在重绘**之前**取一份实时数据 */
-      let originalCols = [];
+      let originalGraph = [];
       try {
         let canvas = null;
         let cols = null;
         let redrawText = '';
-        originalCols = (this.graphData && this.graphData.cols)
-          || (engine.getLiveGraphData ? (engine.getLiveGraphData() || {}).cols : null)
-          || [];
+        originalGraph = (this.graphData && this.graphData.nodes)
+          ? this.graphData
+          : ((engine.getLiveGraphData ? engine.getLiveGraphData() : null) || { nodes: [], links: [] });
         if (selection) {
-          const subset = selectionToCols((this.graphData && this.graphData.cols) || [], selection);
-          if (!subset.cols.length) throw new Error('没有可导出的节点');
-          cols = subset.cols;
+          const subset = selectionToGraph(this.graphData || { nodes: [], links: [] }, selection);
+          if (!subset.nodes.length) throw new Error('没有可导出的节点');
+          cols = subset;
           redrawText = '正在按勾选重绘图谱…';
         } else if (engine.getLiveGraphData) {
           const live = engine.getLiveGraphData();
-          if (live && Array.isArray(live.cols) && live.cols.length) {
-            cols = live.cols;
+          if (live && Array.isArray(live.nodes) && live.nodes.length) {
+            cols = live;
             redrawText = '正在重绘当前图谱…';
           }
         }
@@ -2421,7 +2334,7 @@ export default {
           await waitFrames(1);
         } else if (rendered && engine.setGraphData) {
           /* 引擎没给出 restore 句柄（旧构建 / 热更新混合）：用原数据兜底还原 */
-          engine.setGraphData(originalCols, { keepView: true });
+          engine.setGraphData(originalGraph, { keepView: true });
           await waitFrames(1);
         }
       }
@@ -2432,13 +2345,13 @@ export default {
      */
     async runBatchExport(selection, format, scale, columnKey) {
       if (this.exporting) return;
-      const cols = (this.graphData && this.graphData.cols) || [];
+      const graph = (this.graphData && Array.isArray(this.graphData.nodes)) ? this.graphData : { nodes: [], links: [] };
       const key = format === 'excel' ? 'xlsx' : format;
       /* 逐节点批量：PNG 按倍率、SVG 按目标宽度出图，其它格式忽略档位 */
       const imageScale = key === 'png' ? resolveImageScale(scale)
         : key === 'svg' ? resolveSvgWidth(scale)
           : IMAGE_EXPORT_SCALE;
-      if (!selection || !cols.length) {
+      if (!selection || !graph.nodes.length) {
         this.$emit('export-error', { format: key, error: new Error('没有可导出的内容') });
         return;
       }
@@ -2452,17 +2365,18 @@ export default {
         subtitle: '按层级逐节点导出，可随时取消'
       });
       try {
-        const subset = selectionToCols(cols, selection);
-        const colIndex = subset.cols.findIndex(col => String(col.id) === String(columnKey));
+        const subset = selectionToGraph(graph, selection);
+        const colIndex = subset.columns.findIndex(col => String(col.id) === String(columnKey));
         if (colIndex < 0) throw new Error('找不到要导出的层级');
         const positions = subset.positions || new Map();
+        const byId = new Map((subset.nodes || []).map(n => [String(n.id), n]));
         const targets = [];
         (selection.nodeIds || []).forEach(id => {
-          const at = positions.get(id);
+          const at = positions.get(String(id));
           if (!at || at.ci !== colIndex) return;
-          const item = subset.cols[colIndex].items[at.i];
+          const item = byId.get(String(id));
           if (!item) return;
-          targets.push({ ci: at.ci, i: at.i, label: item.fullName || item.name || id });
+          targets.push({ id: String(id), label: item.fullName || item.name || id });
         });
         if (!targets.length) throw new Error('当前层级没有勾选节点');
 
@@ -2478,7 +2392,7 @@ export default {
             Math.round((k / targets.length) * 100),
             { done: k, total: targets.length }
           );
-          const chain = extractChainCols(subset.cols, target);
+          const chain = extractChainGraph(subset, target.id);
           let result;
           try {
             result = await this.buildBatchFile(chain, key, imageScale, target.label);
@@ -2511,7 +2425,7 @@ export default {
           outcome = 'cancelled';
           return;
         }
-        const columnMeta = subset.cols[colIndex];
+        const columnMeta = subset.columns[colIndex] || {};
         downloadBlob(zipBlob, base + '-' + safeFileLabel(columnMeta.name || columnKey) + '.zip');
         this.exportDialogVisible = false;
         this.$emit('export-success', {
@@ -2532,10 +2446,10 @@ export default {
       }
     },
     /** 生成单个节点的文件（数据格式返回 Blob；图片先临时重绘再截图） */
-    async buildBatchFile(chainCols, format, scale, label) {
+    async buildBatchFile(chainGraph, format, scale, label) {
       const fields = this.exportFieldDefs;
       if (format === 'xlsx' || format === 'word' || format === 'xmind') {
-        const sources = graphToSources({ cols: chainCols });
+        const sources = graphToSources(chainGraph);
         if (format === 'xlsx') {
           return buildGraphExcel({
             columns: sources.columns,
@@ -2564,7 +2478,12 @@ export default {
       }
       if (format === 'json') {
         return new Blob(
-          [JSON.stringify({ exportedAt: new Date().toISOString(), cols: chainCols }, null, 2)],
+          [JSON.stringify({
+            exportedAt: new Date().toISOString(),
+            columns: chainGraph.columns || [],
+            nodes: chainGraph.nodes || [],
+            links: chainGraph.links || []
+          }, null, 2)],
           { type: 'application/json' }
         );
       }
@@ -2576,7 +2495,7 @@ export default {
       if (typeof engine.beginExportRender !== 'function') {
         throw new Error('引擎缺少导出重绘接口（请刷新页面 / 重新编译后重试）');
       }
-      const restore = await beginExportRenderSafe(engine, chainCols);
+      const restore = await beginExportRenderSafe(engine, chainGraph);
       try {
         await waitFrames(2);
         if (isExportCancelled()) return null;
@@ -2624,7 +2543,7 @@ export default {
           await restore();
         } else if (engine.setGraphData) {
           /* 引擎没给出 restore 句柄（旧构建 / 热更新混合）：用原数据兜底还原 */
-          engine.setGraphData((this.graphData && this.graphData.cols) || [], { keepView: true });
+          engine.setGraphData(this.graphData || { nodes: [], links: [] }, { keepView: true });
         }
         await waitFrames(1);
       }

@@ -124,7 +124,7 @@ import { makeStressCols } from '@graph/radial-graph/core';
  */
 
 /* 模块级数据仓库（非响应式）；页面 data 里只保留 version 触发重渲染 */
-const stressStore = { cols: null, relations: 0 };
+const stressStore = { graph: null, relations: 0 };
 
 export default {
   name: 'BigScreenStress',
@@ -169,7 +169,7 @@ export default {
   computed: {
     graphData() {
       void this.version; // 依赖 version：重新生成后返回新引用
-      return stressStore.cols;
+      return stressStore.graph;
     },
     /*
      * 页头 / 页尾总览条内容：压测页同样要能验证这两个界面功能。
@@ -177,17 +177,19 @@ export default {
      */
     pageHeaderItems() {
       void this.version;
-      const cols = (stressStore.cols && stressStore.cols.cols) || [];
-      return cols.map((c) => ({
+      const g = stressStore.graph || {};
+      const counts = {};
+      (g.nodes || []).forEach((n) => { const k = String(n.column); counts[k] = (counts[k] || 0) + 1; });
+      return (g.columns || []).map((c) => ({
         label: c.name,
-        value: c.items.length,
+        value: counts[String(c.id)] || 0,
         unit: '个'
       }));
     },
     pageFooterItems() {
       void this.version;
-      const cols = (stressStore.cols && stressStore.cols.cols) || [];
-      const nodes = cols.reduce((sum, c) => sum + c.items.length, 0);
+      const g = stressStore.graph || {};
+      const nodes = (g.nodes || []).length;
       return [
         { label: '节点合计', value: nodes, unit: '个' },
         this.relCount ? { label: '连线合计', value: this.relCount, unit: '条' } : null
@@ -313,7 +315,7 @@ export default {
           () => seq !== this.loadSeq || !this.pageAlive
         );
         if (!built || seq !== this.loadSeq) return;
-        stressStore.cols = built;
+        stressStore.graph = built;
         stressStore.relations = built.counts.relations || 0;
         this.loadPct = null;
         /* 重挂会新建引擎、设置回到页面预设：「保留设置」开启时先存一份当前运行期配置，挂载时回灌 */

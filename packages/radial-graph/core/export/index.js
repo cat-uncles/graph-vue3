@@ -67,4 +67,4 @@ export {
 // 导出面板（弹窗 .vue）已移到各 Vue 封装包，core 只保留纯 JS 导出实现。
 
 // ── radialGraph 数据适配 ──
-export { graphToSources, selectionToCols, nodeIdOf, canvasToBlob, canvasPages } from './adapters';
+export { graphToSources, selectionToGraph, nodeIdOf, canvasToBlob, canvasPages } from './adapters';
