@@ -11,6 +11,16 @@
       >{{ it.label }}</router-link>
     </div>
     <div class="dock-sec">
+      <div class="dock-cap">异形节点</div>
+      <router-link
+        v-for="it in SKIN_ITEMS"
+        :key="it.to"
+        :to="it.to"
+        class="dock-item"
+        exact-active-class="on"
+      >{{ it.label }}</router-link>
+    </div>
+    <div class="dock-sec">
       <div class="dock-cap">压测</div>
       <router-link
         v-for="it in STRESS_ITEMS"
@@ -37,6 +47,12 @@ export default {
         { label: '固定高度', to: '/fixed' },
         { label: '固定高度 · 圆心', to: '/fixed-core' },
         { label: '全量展开', to: '/list' }
+      ],
+      SKIN_ITEMS: [
+        { label: '异形节点 · 固定', to: '/skin-graph/fixed' },
+        { label: '异形节点 · 全量', to: '/skin-graph/list' },
+        { label: '异形卡片', to: '/skins' },
+        { label: '外框画册', to: '/skins-framed' }
       ],
       STRESS_ITEMS: [
         { label: '固定高度', to: '/stress/fixed' },

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 126 120">
+  <defs>
+    <linearGradient id="cup" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#e9b9ae"/>
+      <stop offset="1" stop-color="#c98c7f"/>
+    </linearGradient>
+    <linearGradient id="brew" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8a5a44"/>
+      <stop offset="1" stop-color="#6d4231"/>
+    </linearGradient>
+    <filter id="sh" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#7a3f32" flood-opacity="0.2"/>
+    </filter>
+  </defs>
+  <!-- 整体右移，让杯柄更贴近卡片右缘（参考图） -->
+  <g transform="translate(18 0)">
+    <g fill="none" stroke="#fff7f3" stroke-width="3" stroke-linecap="round" opacity="0.85">
+      <path d="M48 30c-5-7 4-10 0-17"/>
+      <path d="M60 26c-5-7 4-10 0-17"/>
+      <path d="M72 31c-5-7 4-10 0-17"/>
+    </g>
+    <ellipse cx="59" cy="103" rx="40" ry="9" fill="#e6b6a9"/>
+    <ellipse cx="59" cy="99" rx="34" ry="6" fill="#f7d9cf"/>
+    <g filter="url(#sh)">
+      <path d="M30 46h54v27c0 14-11 24-27 24S30 87 30 73z" fill="url(#cup)" stroke="#b97a6c" stroke-width="2"/>
+      <path d="M84 58c9-1 15 3 15 10s-6 12-15 11" fill="none" stroke="#b97a6c" stroke-width="9" stroke-linecap="round"/>
+      <ellipse cx="57" cy="48" rx="29" ry="7" fill="#f3cdc2" stroke="#b97a6c" stroke-width="2"/>
+      <ellipse cx="57" cy="48" rx="23" ry="4.6" fill="url(#brew)"/>
+      <path d="M38 58c0 16 20 17 22 2" fill="none" stroke="#f6d8cf" stroke-width="3" opacity="0.7"/>
+    </g>
+  </g>
+</svg>

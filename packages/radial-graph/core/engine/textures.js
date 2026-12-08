@@ -5,9 +5,9 @@
  * 逐帧只做一次 drawImage。普通卡片 2× 分辨率，动车纹理 6× 以保证放大后清晰。
  */
 import { S, COLS, NW, CAR_N, baseCardWidth, baseCardHeight, CARD_PAD_Y } from './state';
-import { columnAt, resolveNodeStyle, nodeShapeInsets } from '../theme';
-import { nodeShapePath } from '../theme/nodeSkins';
-import { rr, rect, circ, txt, col, isLight, getRaw, setRaw } from './theme';
+import { columnAt, resolveNodeStyle, nodeShapeInsets, nodeSkinShape, nodeShapeMetrics, nodeShapeDecor } from '../theme';
+import { nodeShapePath, traceOps } from '../theme/nodeSkins';
+import { rr, rect, circ, txt, col, isLight, getRaw, setRaw, roundRectPath } from './theme';
 import { headCardWidth } from './rails';
 import { nodeThumbUrl } from '../assets/nodeThumbs';
 
@@ -38,7 +38,7 @@ export function bake(key, w, h, draw) {
   // 节点卡片用 3× 烘焙：缩放上限 300% 时仍清晰（2× 在放大后发糊）。
   // 导出时 renderFullGraphPages 会把 S.EXPORT_TEX_SCALE 设成导出倍率（3x / 4x），
   // 这里取两者较大值 —— 否则高倍率导出只是把低分辨率纹理放大，文字仍然发糊。
-  const base = isTrain ? 6 : (/^n\d+_/.test(key) ? 3 : 2);
+  const base = isTrain ? 6 : (/^n\d+_/.test(key) ? nodeTexScale() : 2);
   const boost = Math.ceil(S.EXPORT_TEX_SCALE || 0);
   const scale = Math.max(base, boost);
   const cv = document.createElement('canvas');
@@ -72,6 +72,19 @@ export function bake(key, w, h, draw) {
     S.TEX[key + 'Hover'] = { canvas: hc, w: hw + P * 2, h: hh + P * 2, pad: P, key: key + 'Hover' };
   }
   return S.TEX[key];
+}
+
+/**
+ * 节点卡片烘焙倍率：
+ *   普通卡 3×（300% 缩放仍清晰）；
+ *   异形（海报式）卡面积约为普通卡的 4~6 倍，逐帧 drawImage 的填充量是大头。
+ *   1.5× 在适配视图下约 1:1 像素、清晰度足够，长帧抖动明显下降（p95 约 43ms → 27ms，
+ *   与 10 万普通节点同量级）；深度放大时略软，可接受。
+ *   导出仍由 S.EXPORT_TEX_SCALE 抬升，不受影响。
+ */
+function nodeTexScale() {
+  const SK = S.THEME && S.THEME.node;
+  return SK && SK.layout === 'poster' ? 1.5 : 3;
 }
 
 /* ---------- 标题折行（超宽不再缩小字号，改为按宽度换行） ---------- */
@@ -144,11 +157,18 @@ export function nodeThumbOf(ci, ii, SK, item) {
   const o = typeof raw === 'string' ? {} : (raw || {});
   if (o.thumb === false) return '';
   if (typeof o.thumb === 'string') return o.thumb;
+  // 皮肤自带的插画（异型皮肤）；没配才退回按列轮换的默认图标
+  if (T.url) return T.url;
   return nodeThumbUrl(ci, ii);
 }
 
-/** 缩略图占用的横向宽度（图宽 + 与文字的间距）；没启用为 0。 */
-function thumbReserve(SK, url) {
+/**
+ * 缩略图占用的横向宽度（图宽 + 与文字的间距）；没启用为 0。
+ * ticket 形状的缩略图放在右侧票根里，正文已经由 INS.right 让出票根，
+ * 这里不再重复压缩正文（否则票券正文会被双重缩窄）。
+ */
+function thumbReserve(SK, url, shape) {
+  if (shape === 'ticket') return 0;
   return url && SK && SK.thumb ? SK.thumb.size + (SK.thumb.pad || 0) : 0;
 }
 
@@ -173,27 +193,36 @@ export const ROW_LINE_H = 12;
  */
 function cardTagMetrics(item, SK) {
   if (!item || !hasText(item.cardTag)) return null;
-  const B = (SK && SK.badge) || {};
+  const rawSkin = item.skin;
+  const oSkin = typeof rawSkin === 'string' ? {} : (rawSkin || {});
+  // 单节点可覆盖角标配色（异型皮肤同列混用、各带自己的 badge 色）
+  const B = Object.assign({}, (SK && SK.badge) || {}, oSkin.badge || {});
   const size = B.size || 10.5;
   const mc = titleMeasureCtx();
   mc.font = `${size}px "Microsoft YaHei","PingFang SC","Microsoft JhengHei",sans-serif`;
+  // tab 形状把分类文字放进左上凸起：只画纯文字（凸起本身就是标签底），
+  // 不画胶囊、也不占右上角标题宽度。
+  const plain = nodeSkinShape(item, SK) === 'tab';
   return {
     text: String(item.cardTag),
     size,
-    w: Math.ceil(mc.measureText(String(item.cardTag)).width) + 12,
+    w: Math.ceil(mc.measureText(String(item.cardTag)).width) + (plain ? 6 : 12),
     h: B.h || 16,
     r: B.r || 7,
     bg: B.bg,
     color: B.text,
     // 浅底白字：给文字描一圈同色系深色边，保证可读（canvas 与 SVG 导出共用）
     line: B.line,
-    lineWidth: B.lineWidth || 1.5
+    lineWidth: B.lineWidth || 1.5,
+    plain
   };
 }
 
 export function cardTagReserve(item, SK) {
+  // 海报式皮肤把 cardTag 画成左上眉标，不占右上角宽度
+  if (SK && SK.layout === 'poster') return 0;
   const tag = cardTagMetrics(item, SK);
-  return tag ? tag.w + 8 : 0;
+  return tag && !tag.plain ? tag.w + 8 : 0;
 }
 
 /** 自定义正文（item.cardLines）：按行折行，统一走副行字号 */
@@ -227,20 +256,251 @@ export function rowMaxW(type, W, INS, pad, lead, reserve) {
 }
 
 /**
+ * 海报式排版的折行：英文按单词断行（参考图不会把单词拆开），
+ * 单个单词本身超宽时才退回按字符折行。
+ */
+function wrapPosterLines(str, maxW, size, weight) {
+  const text = String(str == null ? '' : str).trim();
+  if (!text) return [];
+  if (!(maxW > 0)) return [text];
+  const mc = titleMeasureCtx();
+  mc.font = `${weight || 'normal'} ${size}px "Microsoft YaHei","PingFang SC","Microsoft JhengHei",sans-serif`;
+  const words = text.split(/\s+/);
+  const lines = [];
+  let cur = '';
+  for (const word of words) {
+    const next = cur ? cur + ' ' + word : word;
+    if (cur && mc.measureText(next).width > maxW) {
+      lines.push(cur);
+      cur = word;
+    } else {
+      cur = next;
+    }
+  }
+  if (cur) lines.push(cur);
+  // 单词本身超宽（长英文词组 / 中文整段）→ 交给字符折行兜底
+  const out = [];
+  for (const line of lines) {
+    if (mc.measureText(line).width > maxW) out.push(...wrapTextLines(line, maxW, size, weight));
+    else out.push(line);
+  }
+  return out.length ? out : wrapTextLines(text, maxW, size, weight);
+}
+
+/**
+ * 「海报式」卡片的内容块：眉标 / 大标题 / 说明 / 按钮 / 脚注 + 右侧插画。
+ * 高度计算（cardContentH）与排布（nodeCardLayout）共用这一份，保证折行一致。
+ */
+function posterBlock(item, W, INS, SK, ST) {
+  const P = (ST && ST.poster) || (SK && SK.poster) || {};
+  const padX = P.padX != null ? P.padX : 18;
+  const padTop = P.padTop != null ? P.padTop : 14;
+  const padBottom = P.padBottom != null ? P.padBottom : 14;
+  const thumbSize = SK && SK.thumb && SK.thumb.size > 0 ? SK.thumb.size : 0;
+  const thumbPad = SK && SK.thumb && SK.thumb.pad != null ? SK.thumb.pad : 10;
+  // ticket 的插画在票根里、train 的列车图在右侧图片区：正文都已由 INS.right 让开
+  const thumbRes = (ST.shape === 'ticket' || ST.shape === 'train') ? 0 : (thumbSize ? thumbSize + thumbPad : 0);
+  const left = INS.left + padX;
+  // 左右内边距都要扣掉，否则标题会比实际可用宽度更早折行
+  const avail = Math.max(60, W - INS.left - INS.right - padX * 2 - thumbRes);
+  const eyebrowText = hasText(item.cardTag) ? String(item.cardTag) : '';
+  const titleSize = P.titleSize || 17.5;
+  const titleLineH = P.titleLineH || 22;
+  const descSize = P.descSize || 10.5;
+  const descLineH = P.descLineH || 14;
+  const titleLines = wrapPosterLines(item.name, avail, titleSize, 'bold');
+  const descLines = wrapPosterLines(item.sub, avail, descSize, 'normal');
+  const btnText = hasText(item.meta) ? String(item.meta) : '';
+  const btnSize = P.btnSize || 10;
+  const btnPadX = P.btnPadX || 12;
+  let btnW = 0;
+  if (btnText) {
+    const mc = titleMeasureCtx();
+    mc.font = `bold ${btnSize}px "Microsoft YaHei","PingFang SC","Microsoft JhengHei",sans-serif`;
+    btnW = Math.min(avail, Math.ceil(mc.measureText(btnText).width) + btnPadX * 2);
+  }
+  const footText = hasText(item.footnote) ? String(item.footnote) : '';
+  const eyebrowH = eyebrowText ? 11 : 0;
+  const titleH = titleLines.length * titleLineH;
+  const descH = descLines.length ? descLines.length * descLineH : 0;
+  const btnH = btnText ? (P.btnH || 22) : 0;
+  const footH = footText ? 10 : 0;
+  const eyebrowGap = P.eyebrowGap != null ? P.eyebrowGap : 7;
+  const descGap = P.descGap != null ? P.descGap : 5;
+  const btnGap = P.btnGap != null ? P.btnGap : 10;
+  const footGap = P.footGap != null ? P.footGap : 6;
+  const blockH =
+    (eyebrowH ? eyebrowH + eyebrowGap : 0) +
+    titleH +
+    (descH ? descGap + descH : 0) +
+    (btnH ? btnGap + btnH : 0) +
+    (footH ? footGap + footH : 0);
+  return {
+    P, padX, padTop, padBottom, thumbSize, thumbPad, thumbRes, left, avail,
+    eyebrowText, eyebrowH, eyebrowGap,
+    titleSize, titleLineH, titleLines,
+    descSize, descLineH, descLines, descGap,
+    btnText, btnSize, btnPadX, btnW, btnH, btnGap,
+    footText, footH, footGap, blockH
+  };
+}
+
+/** 海报式卡片的完整排布（返回 nodeCardLayout 需要的结构）。 */
+function posterLayout(ctx) {
+  const { ci, ii, type, W, H, ST, INS, SK, TH, item, lead } = ctx;
+  const B = posterBlock(item, W, INS, SK, ST);
+  const P = B.P;
+  const areaTop = INS.top || 0;
+  const areaBottom = INS.bottom || 0;
+  const areaH = H - areaTop - areaBottom;
+  const totalH = B.blockH + B.padTop + B.padBottom;
+  let top = areaTop + B.padTop + Math.max(0, Math.round((areaH - totalH) / 2));
+  const left = INS.left + B.padX;
+  const eyebrow = B.eyebrowText ? {
+    text: B.eyebrowText,
+    x: left,
+    y: top + B.eyebrowH / 2,
+    size: P.eyebrowSize || 8.5,
+    color: P.eyebrow != null ? P.eyebrow : ST.sub,
+    maxW: B.avail,
+    letterSpacing: 0.6
+  } : null;
+  if (eyebrow) top += B.eyebrowH + B.eyebrowGap;
+  const title = {
+    x: left,
+    firstY: top + B.titleLineH / 2,
+    lineH: B.titleLineH,
+    size: B.titleSize,
+    color: ST.title,
+    lines: B.titleLines
+  };
+  top += B.titleLines.length * B.titleLineH;
+  let desc = null;
+  if (B.descLines.length) {
+    top += B.descGap;
+    desc = {
+      x: left,
+      firstY: top,
+      lineH: B.descLineH,
+      size: B.descSize,
+      color: ST.sub,
+      lines: B.descLines
+    };
+    top += B.descLines.length * B.descLineH;
+  }
+  let btn = null;
+  if (B.btnText) {
+    top += B.btnGap;
+    btn = {
+      text: B.btnText,
+      x: left,
+      y: top,
+      w: B.btnW,
+      h: B.btnH,
+      r: B.btnH / 2,
+      size: B.btnSize,
+      bg: P.btnBg != null ? P.btnBg : ST.sub,
+      color: P.btnText != null ? P.btnText : 0xffffff
+    };
+    top += B.btnH;
+  }
+  let foot = null;
+  if (B.footText) {
+    top += B.footGap;
+    foot = {
+      text: B.footText,
+      x: left,
+      y: top + B.footH / 2,
+      size: P.footSize || 9,
+      color: P.foot != null ? P.foot : ST.meta,
+      maxW: B.avail
+    };
+  }
+
+  /* 右侧插画：底部对齐；ticket 放进票根，其余避开展开后的右内缩 */
+  let tw = B.thumbSize;
+  let th = B.thumbSize;
+  // 插画统一贴近右缘（参考图的图标更靠外），ticket/tab 下面会单独定位
+  let thumbX = W - 1 - 6 - tw;
+  if (ST.shape === 'ticket') {
+    const stubW = (INS.stubW || 0);
+    tw = Math.min(tw, Math.max(20, stubW - 12));
+    th = Math.min(th, H - 24);
+    thumbX = W - stubW + Math.max(3, (stubW - tw) / 2);
+  } else if (ST.shape === 'train') {
+    // 列车图：在卡片「上面」（y=0 起），底部与卡片顶边重叠
+    tw = INS.imgW;
+    th = INS.imgH;
+    thumbX = 10;
+  } else if (ST.shape === 'organic') {
+    // 右侧边缘内收，咖啡杯可以一点点伸出卡片（完整可见）
+    thumbX = W - tw;
+  }
+  // 默认在卡片内容区垂直居中（参考图的插画位置）
+  let thumbY = areaTop + Math.max(0, Math.round((areaH - th) / 2));
+  // 列车：贴在卡片顶部，留 4px
+  if (ST.shape === 'train') thumbY = 0;
+  // tab：插画从主体顶边向上越出（凸起右侧是空的，正好放插画顶部）
+  if (ST.shape === 'tab') thumbY = 0;
+  // 折页的插画如果被右上切角挡住，就下移到切角以下
+  if (ST.shape === 'fold') thumbY = Math.max(thumbY, INS.cut || 0);
+  const thumb = B.thumbSize > 0 && ctx.thumbUrl ? {
+    url: ctx.thumbUrl,
+    ci,
+    x: thumbX,
+    y: thumbY,
+    w: tw,
+    h: th
+  } : null;
+
+  return {
+    ci,
+    ii,
+    type,
+    W,
+    H,
+    style: ST,
+    edge: TH.edge,
+    insets: INS,
+    pad: B.padX,
+    lead,
+    dot: null,
+    grip: lead.grip ? { x: 4 + INS.left, cy: areaTop + areaH / 2 } : null,
+    texts: [],
+    poster: { eyebrow, title, desc, btn, foot },
+    thumb,
+    tag: null,
+    decor: nodeShapeDecor(ST.shape, 1, 1, W - 2, H - 2, ST.radius, ST.decor, ST.bg)
+  };
+}
+
+/**
  * 卡片内容块高度（按**实际有内容的行**累加；行高口径与下面 paintX 的排布一致）。
  * 标题 / 副行 / 描述超宽都折成多行，每多一行各加对应行高。
  */
 function cardContentH(ci, ii, type, item, cardH) {
   item = item || {};
   const SK = S.THEME && S.THEME.node;
-  const pad = (SK && SK.padX) || 0;
   const lead = nodeLead().lead;
+  // 海报式皮肤：眉标 + 标题 + 说明 + 按钮 + 脚注，高度按实际折行累加
+  if (SK && SK.layout === 'poster') {
+    // 与 nodeCardLayout 同口径用「逻辑宽度」（col.cardW 已乘 NODE_SCALE，
+    // 用它估宽会把折行数算少 → 卡片偏矮、按钮被裁）
+    const W0 = Math.round(nodeCardWidth(ci));
+    const ST0 = resolveNodeStyle(item, SK, type);
+    const INS0 = nodeShapeInsets(ST0.shape, W0, cardH || baseCardHeight(type));
+    const B = posterBlock(item, W0, INS0, SK, ST0);
+    // 内容再少也要容得下右侧插画，避免插画被卡片底边裁掉
+    const artH = SK.thumb && SK.thumb.size > 0 ? SK.thumb.size + 6 : 0;
+    return Math.max(B.blockH, artH) + B.padTop + B.padBottom;
+  }
+  const pad = (SK && SK.padX) || 0;
   // 列宽已由 buildTextures / rebuildColumnTextures 同步到 column.cardW；避免逐节点重测列头
   const col = COLS[ci];
   const W = Math.round(col && col.cardW != null ? col.cardW : nodeCardWidth(ci));
   const ST = resolveNodeStyle(item, SK, type);
   const INS = nodeShapeInsets(ST.shape, W, cardH || baseCardHeight(type));
-  const reserve = thumbReserve(SK, nodeThumbOf(ci, ii, SK, item));
+  const reserve = thumbReserve(SK, nodeThumbOf(ci, ii, SK, item), ST.shape);
   const nameLines = titleLinesOf(type, item, W, INS, pad, lead, reserve).length;
   const titleExtra = Math.max(0, nameLines - 1) * TITLE_LINE_H;
   // 正文行同样避开右上角标签：否则副行会伸到标签下方，被标签盖住
@@ -299,9 +559,16 @@ export function nodeCardHeight(ci, ii, item) {
     if (hit && hit.ci === ci && hit.W === W && hit.minH === minH) return hit.h;
   }
   const pad = CARD_PAD_Y[c.type] || [2, 2];
+  // 异型形状的上下内缩（tab 凸起 / stack 背板 / organic 软边）也要占高度，
+  // 否则固定高度下正文会被凸起或软边压住。
+  const type = c.type === 'point' || c.type === 'task' ? c.type : 'path';
+  const SKN = S.THEME && S.THEME.node;
+  const ST = SKN ? resolveNodeStyle(item, SKN, type) : { shape: nodeSkinShape(item) };
+  const INS = nodeShapeInsets(ST.shape, W, base);
+  const extraY = (INS.top || 0) + (INS.bottom || 0);
   // 标题折行数依赖卡片高度（形状削角的内缩量），先按基础高度估一次再回代一次即可收敛
-  const h0 = Math.max(minH, cardContentH(ci, ii, c.type, item, base) + pad[0] + pad[1]);
-  const need = Math.max(minH, cardContentH(ci, ii, c.type, item, h0) + pad[0] + pad[1]);
+  const h0 = Math.max(minH, cardContentH(ci, ii, c.type, item, base) + pad[0] + pad[1] + extraY);
+  const need = Math.max(minH, cardContentH(ci, ii, c.type, item, h0) + pad[0] + pad[1] + extraY);
   // 文字实在太多时继续撑开（只受 NODE_H_FIT_MAX 防爆上限约束），绝不裁字
   const h = Math.min(NODE_H_FIT_MAX, need);
   if (useCache) CARD_H_CACHE.set(item, { ci, W, minH, h });
@@ -351,14 +618,51 @@ function cssRaw(n) {
 }
 
 /**
+ * 画异型装饰图层（票根底 / 层叠背板 / 凸起底 / 折角 / 虚线）。
+ * mode: 'under' 主体之前、'clip' 主体裁剪内、'plain' 主体裁剪外。
+ */
+function paintDecorList(c, list, st, x, y, w, h, mode) {
+  if (!list || !list.length) return;
+  for (let i = 0; i < list.length; i += 1) {
+    const e = list[i];
+    if (!e || !e.ops || !e.ops.length) continue;
+    if (mode === 'clip' && !e.clip) continue;
+    if (mode === 'plain' && e.clip) continue;
+    c.save();
+    if (mode === 'clip') {
+      nodeShapePath(c, st.shape, x, y, w, h, st.radius);
+      c.clip();
+    }
+    c.globalAlpha = e.alpha == null ? 1 : e.alpha;
+    traceOps(c, e.ops);
+    if (e.fill) {
+      c.fillStyle = e.fill;
+      c.fill();
+    }
+    if (e.stroke) {
+      c.strokeStyle = e.stroke;
+      c.lineWidth = e.width || 1;
+      c.setLineDash(e.dash && e.dash.length ? e.dash : []);
+      c.stroke();
+      c.setLineDash([]);
+    }
+    c.restore();
+  }
+}
+
+/**
  * 卡片底：按节点样式（形状 / 背景图 / 渐变或纯色底）填充轮廓。
  * 默认走皮肤底色 + 列颜色描边；item.skin 可单独覆盖其中任意一项。
+ * 异型形状按 under → 主体裁剪填充 → over(裁剪内) → over(裁剪外) → 描边 分层绘制。
  */
-function paintCardBg(c, st, W, H, TH) {
+function paintCardBg(c, st, W, H, TH, decor) {
   const x = 1;
   const y = 1;
   const w = W - 2;
   const h = H - 2;
+  const D = decor || { under: [], over: [] };
+  // 1) 主体之前：层叠背板
+  paintDecorList(c, D.under, st, x, y, w, h, 'under');
   nodeShapePath(c, st.shape, x, y, w, h, st.radius);
   c.save();
   c.clip();
@@ -393,6 +697,10 @@ function paintCardBg(c, st, W, H, TH) {
     c.globalAlpha = 1;
   }
   c.restore();
+  // 2) 主体裁剪内的装饰：票根底 / 凸起底 / 齿孔虚线
+  paintDecorList(c, D.over, st, x, y, w, h, 'clip');
+  // 3) 主体裁剪外的装饰：折角三角 / 折线（落在轮廓内部，不裁也安全）
+  paintDecorList(c, D.over, st, x, y, w, h, 'plain');
   // 描边：默认列颜色，item.skin.border 可覆盖
   nodeShapePath(c, st.shape, x, y, w, h, st.radius);
   c.strokeStyle = typeof st.border === 'string'
@@ -449,10 +757,20 @@ export function nodeCardLayout(ci, ii, options) {
   const ST = resolveNodeStyle(item, SK, type);
   ST.__ci = TH.ci;
   const INS = nodeShapeInsets(ST.shape, W, H);
+  const M = nodeShapeMetrics(ST.shape, W, H);
+  // 内容区：扣掉形状的上下内缩（tab 凸起 / stack 背板 / organic 软边），
+  // 文本在这个区域里垂直居中（不再按整卡高度居中）。
+  const padTop = INS.top || 0;
+  const padBottom = INS.bottom || 0;
+  const areaH = H - padTop - padBottom;
+  const bodyCy = padTop + areaH / 2;
   const pad = SK.padX || 0;
   const lead = nodeLead();
   const thumbUrl = nodeThumbOf(ci, ii, SK, item);
-  const reserve = thumbReserve(SK, thumbUrl);
+  if (SK.layout === 'poster') {
+    return posterLayout({ ci, ii, type, W, H, ST, INS, SK, TH, item, lead, thumbUrl });
+  }
+  const reserve = thumbReserve(SK, thumbUrl, ST.shape);
   // 正文行同样避开右上角标签：否则副行会伸到标签下方，被标签盖住
   const rowW = rowMaxW(type, W, INS, pad, lead.lead, reserve + cardTagReserve(item, SK));
   const lines = titleLinesOf(type, item, W, INS, pad, lead.lead, reserve);
@@ -472,7 +790,7 @@ export function nodeCardLayout(ci, ii, options) {
      */
     const titleH = lines.length * TITLE_LINE_H;
     const blockH = titleH + 2 + customLines.length * ROW_LINE_H;
-    top = Math.round((H - blockH) / 2);
+    top = padTop + Math.max(0, Math.round((areaH - blockH) / 2));
     dx = 12 + pad + INS.left + lead.lead;
     dotY = top + Math.round(TITLE_LINE_H / 2);
     const titleX = dx + 12;
@@ -485,7 +803,7 @@ export function nodeCardLayout(ci, ii, options) {
     const bodyH = hasCustom
       ? 4 + customLines.length * ROW_LINE_H
       : hasSub ? 10 + subExtra : 0;
-    top = Math.round((H - (18 + extra + bodyH)) / 2);
+    top = padTop + Math.max(0, Math.round((areaH - (18 + extra + bodyH)) / 2));
     dx = 12 + pad + INS.left + lead.lead;
     dotY = top + 9;
     texts.push({ x: dx + 11, firstY: dotY, lineH: TITLE_LINE_H, size: SK.titleSize.point, weight: 'bold', color: ST.title, lines });
@@ -504,7 +822,7 @@ export function nodeCardLayout(ci, ii, options) {
     const bodyH = hasCustom
       ? 4 + customLines.length * ROW_LINE_H
       : (hasCore ? 17 + coreExtra : 0) + (hasChain ? 19 + chainExtra : 0);
-    top = Math.round((H - (22 + extra + bodyH)) / 2);
+    top = padTop + Math.max(0, Math.round((areaH - (22 + extra + bodyH)) / 2));
     dx = 14 + pad + INS.left + lead.lead;
     dotY = top + 9;
     const rowX = 12 + pad + INS.left + lead.lead;
@@ -528,7 +846,7 @@ export function nodeCardLayout(ci, ii, options) {
     const bodyH = hasCustom
       ? 4 + customLines.length * ROW_LINE_H
       : (hasSub ? 18 + subExtra : 0) + (hasMeta ? 19 + metaExtra : 0);
-    top = Math.round((H - (21 + extra + bodyH)) / 2);
+    top = padTop + Math.max(0, Math.round((areaH - (21 + extra + bodyH)) / 2));
     dx = 15 + pad + INS.left + lead.lead;
     dotY = top + 11;
     texts.push({ x: dx + 14, firstY: dotY, lineH: TITLE_LINE_H, size: SK.titleSize.path, weight: 'bold', color: ST.title, lines });
@@ -544,10 +862,38 @@ export function nodeCardLayout(ci, ii, options) {
 
   const tag = cardTagMetrics(item, SK);
   // 右侧缩略插图：正方形区域放不下就按卡片高度缩（上下各留 5px）
-  const T = SK.thumb;
-  const thumbRes = thumbReserve(SK, thumbUrl);
-  const tw = thumbRes ? T.size : 0;
-  const th = thumbRes ? Math.max(18, Math.min(T.size, H - 10)) : 0;
+  const T = SK.thumb || { size: 0, pad: 0 };
+  const thumbRes = thumbReserve(SK, thumbUrl, ST.shape);
+  const hasThumb = !!thumbUrl && T.size > 0;
+  let tw = hasThumb ? T.size : 0;
+  let th = hasThumb ? Math.max(18, Math.min(T.size, H - 10)) : 0;
+  let thumbX = W - 10 - INS.right - tw;
+  let thumbY = Math.round(bodyCy - th / 2);
+  if (ST.shape === 'ticket' && hasThumb) {
+    // 票券：缩略图装进右侧票根（正文已在 INS.right 处让开票根）
+    tw = Math.max(12, Math.min(tw, M.stubW - 10, H - 12));
+    th = Math.max(12, Math.min(th, H - 8));
+    thumbX = W - M.stubW + Math.max(4, (M.stubW - tw) / 2);
+    thumbY = Math.round(bodyCy - th / 2);
+  }
+  let tagOut = null;
+  if (tag) {
+    if (tag.plain) {
+      // tab：分类文字长在左上凸起里（纯文字，不画胶囊）
+      tagOut = Object.assign({}, tag, {
+        x: 10,
+        y: Math.max(0, Math.round((M.tabH - tag.h) / 2)),
+        color: ST.tagText != null ? ST.tagText : ST.title,
+        maxW: Math.max(24, M.tabW - 20)
+      });
+    } else {
+      // 标签垂直中心对齐标题第一行（dotY 就是标题行中线），不再用内容块 top 估位置
+      tagOut = Object.assign({}, tag, {
+        x: W - 12 - pad - INS.right - tag.w - thumbRes,
+        y: Math.max(0, dotY - tag.h / 2)
+      });
+    }
+  }
   return {
     ci,
     ii,
@@ -560,60 +906,115 @@ export function nodeCardLayout(ci, ii, options) {
     pad,
     lead,
     dot: { x: dx, y: dotY, r: SK.dotR, color: TH.dot },
-    grip: lead.grip ? { x: 5.5 + INS.left, cy: H / 2 } : null,
+    grip: lead.grip ? { x: 5.5 + INS.left, cy: bodyCy } : null,
     texts,
-    thumb: thumbUrl ? {
+    thumb: hasThumb ? {
       url: thumbUrl,
       ci,
-      x: W - 10 - INS.right - tw,
-      y: Math.round((H - th) / 2),
+      x: thumbX,
+      y: thumbY,
       w: tw,
       h: th
     } : null,
-    // 标签垂直中心对齐标题第一行（dotY 就是标题行中线），不再用内容块 top 估位置
-    tag: tag ? Object.assign({}, tag, { x: W - 12 - pad - INS.right - tag.w - thumbRes, y: Math.max(0, dotY - tag.h / 2) }) : null
+    tag: tagOut,
+    // 异型装饰图层（与 svg.js 的整图导出口径一致）
+    decor: nodeShapeDecor(ST.shape, 1, 1, W - 2, H - 2, ST.radius, ST.decor, ST.bg)
   };
 }
 
-/** 右侧缩略插图：contain 到排布给的区域（PNG 自带透明底，不额外裁切）。 */
-function paintNodeThumb(c, th) {
+/**
+ * 右侧缩略插图：contain 到排布给的区域（PNG 自带透明底，不额外裁切）。
+ * cover=true 时铺满区域（列车图片这类照片按 cover 裁切更自然）。
+ */
+function paintNodeThumb(c, th, cover) {
   const img = nodeBgImage(th.url, th.ci);
   if (!img) return;
   const ir = img.width / img.height;
   let dw = th.w;
   let dh = th.h;
-  if (ir > th.w / th.h) dh = th.w / ir;
-  else dw = th.h * ir;
+  if (ir > th.w / th.h) {
+    // 图片更宽
+    if (cover) { dh = th.h; dw = th.h * ir; } else { dw = th.w; dh = th.w / ir; }
+  } else {
+    // 图片更高
+    if (cover) { dw = th.w; dh = th.w / ir; } else { dh = th.h; dw = th.h * ir; }
+  }
   c.drawImage(img, th.x + (th.w - dw) / 2, th.y + (th.h - dh) / 2, dw, dh);
 }
 
+/**
+ * 列车皮肤：顶部是列车 + 轨道插画（透明底 SVG），按原始比例 contain，不裁剪不拉伸。
+ */
+function paintTrainImage(c, th) {
+  paintNodeThumb(c, th);
+}
 /** 按排布模型把一张卡画到 2D 上下文（canvas 烘焙用）。 */
 function paintCardModel(c, L) {
-  paintCardBg(c, L.style, L.W, L.H, { edge: L.edge, ci: L.style.__ci });
-  if (L.thumb) paintNodeThumb(c, L.thumb);
+  paintCardBg(c, L.style, L.W, L.H, { edge: L.edge, ci: L.style.__ci }, L.decor);
+  // 插画默认裁在异形轮廓内，避免伸出折角 / 缺口；tab 参考图要求插画越出卡片
+  if (L.thumb) {
+    if (L.style.shape === 'train') {
+      // 列车叠在卡片顶上：不裁剪（透明底），完整显示
+      paintTrainImage(c, L.thumb);
+    } else if (L.style.shape === 'tab' || L.style.shape === 'organic') {
+      // tab 向上、organic 向右轻微越出：都不裁剪，保证图标完整
+      paintNodeThumb(c, L.thumb);
+    } else {
+      c.save();
+      nodeShapePath(c, L.style.shape, 1, 1, L.W - 2, L.H - 2, L.style.radius);
+      c.clip();
+      paintNodeThumb(c, L.thumb);
+      c.restore();
+    }
+  }
   if (L.grip) paintGrip(c, L.grip.x, L.grip.cy);
-  circ(c, L.dot.x, L.dot.y, L.dot.r, L.dot.color, 1);
+  if (L.dot) circ(c, L.dot.x, L.dot.y, L.dot.r, L.dot.color, 1);
+  if (L.poster) {
+    const P = L.poster;
+    if (P.eyebrow) {
+      c.save();
+      if ('letterSpacing' in c) c.letterSpacing = (P.eyebrow.letterSpacing || 0) + 'px';
+      txt(c, P.eyebrow.text, P.eyebrow.x, P.eyebrow.y, P.eyebrow.size, P.eyebrow.color, 'bold', P.eyebrow.maxW, 0, 0.5);
+      c.restore();
+    }
+    if (P.title) paintTitleLines(c, P.title.lines, P.title.x, P.title.firstY, P.title.lineH, P.title.size, P.title.color);
+    if (P.desc) paintRowLines(c, P.desc.lines, P.desc.x, P.desc.firstY, P.desc.lineH, P.desc.size, P.desc.color);
+    if (P.btn) {
+      rr(c, P.btn.x, P.btn.y, P.btn.w, P.btn.h, P.btn.r, P.btn.bg, 1);
+      txt(c, P.btn.text, P.btn.x + P.btn.w / 2, P.btn.y + P.btn.h / 2, P.btn.size, P.btn.color,
+        'bold', P.btn.w - 12, 0.5, 0.5);
+    }
+    if (P.foot) {
+      txt(c, P.foot.text, P.foot.x, P.foot.y, P.foot.size, P.foot.color, 'normal', P.foot.maxW, 0, 0.5);
+    }
+    return;
+  }
   for (const t of L.texts) {
     if (t.weight === 'bold') paintTitleLines(c, t.lines, t.x, t.firstY, t.lineH, t.size, t.color);
     else paintRowLines(c, t.lines, t.x, t.firstY, t.lineH, t.size, t.color);
   }
   if (L.tag) {
-    rr(c, L.tag.x, L.tag.y, L.tag.w, L.tag.h, L.tag.r, L.tag.bg, 0.92);
     const tx = L.tag.x + L.tag.w / 2;
     const ty = L.tag.y + L.tag.h / 2;
-    // 白字 + 浅底时先描边，否则对比度不够
-    if (L.tag.line != null) {
-      c.save();
-      c.font = `${L.tag.size}px "Microsoft YaHei","PingFang SC","Microsoft JhengHei",sans-serif`;
-      c.textAlign = 'center';
-      c.textBaseline = 'middle';
-      c.lineWidth = L.tag.lineWidth;
-      c.lineJoin = 'round';
-      c.strokeStyle = col(L.tag.line, 1);
-      c.strokeText(L.tag.text, tx, ty);
-      c.restore();
+    if (L.tag.plain) {
+      // tab 凸起：只画分类文字（最大宽度超出时等比压缩，不画出凸起）
+      txt(c, L.tag.text, L.tag.x, ty, L.tag.size, L.tag.color, 'bold', L.tag.maxW, 0, 0.5);
+    } else {
+      rr(c, L.tag.x, L.tag.y, L.tag.w, L.tag.h, L.tag.r, L.tag.bg, 0.92);
+      // 白字 + 浅底时先描边，否则对比度不够
+      if (L.tag.line != null) {
+        c.save();
+        c.font = `${L.tag.size}px "Microsoft YaHei","PingFang SC","Microsoft JhengHei",sans-serif`;
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        c.lineWidth = L.tag.lineWidth;
+        c.lineJoin = 'round';
+        c.strokeStyle = col(L.tag.line, 1);
+        c.strokeText(L.tag.text, tx, ty);
+        c.restore();
+      }
+      txt(c, L.tag.text, tx, ty, L.tag.size, L.tag.color, 'normal', null, 0.5, 0.5);
     }
-    txt(c, L.tag.text, tx, ty, L.tag.size, L.tag.color, 'normal', null, 0.5, 0.5);
   }
 }
 
@@ -632,8 +1033,11 @@ export function nodeCardWidth(ci) {
     return w > 0 ? Math.min(NODE_W_MAX, Math.max(NODE_W_MIN, w)) : base;
   }
   const v = cfg && cfg.mode === 'custom' ? +cfg.value : NaN;
-  if (!(v > 0)) return base;
-  return Math.min(NODE_W_MAX, Math.max(NODE_W_MIN, v));
+  if (v > 0) return Math.min(NODE_W_MAX, Math.max(NODE_W_MIN, v));
+  // 列数据可直接给卡宽（设置面板的按列配置优先；两者都没有才用默认宽）
+  const dataW = c.cardWidth != null ? +c.cardWidth : NaN;
+  if (dataW > 0) return Math.min(NODE_W_MAX, Math.max(NODE_W_MIN, dataW));
+  return base;
 }
 
 /** 节点卡片整体放大系数：宽高与内容（字号 / 图标 / 角标）一起等比放大 */
@@ -955,7 +1359,7 @@ export function hoverTexFor(key) {
   const w = Math.round(W * NODE_SCALE);
   const h = Math.round(H * NODE_SCALE);
   const P = 14;
-  const hs = 3; // 与基础纹理同倍率
+  const hs = nodeTexScale(); // 与基础纹理同倍率
   const hw = w * 1.05;
   const hh = h * 1.05;
   // 先按 3×·1.05 矢量重绘一张卡（无 pad），再带阴影复制到 hover 画布

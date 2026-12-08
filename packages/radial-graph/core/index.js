@@ -18,3 +18,4 @@ export { isFullscreenActive, onFullscreenChange } from '@graph/shared/utils/full
 
 export { makeStressCols } from './demo/makeStressCols';
 export { makeSampleCols } from './demo/makeSampleCols';
+export { makeSkinCols } from './demo/makeSkinCols';

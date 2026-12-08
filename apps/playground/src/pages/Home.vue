@@ -48,7 +48,11 @@ export default {
           modes: [
             { label: '固定高度', to: '/fixed' },
             { label: '固定高度 · 圆心', to: '/fixed-core' },
-            { label: '全量展开', to: '/list' }
+            { label: '全量展开', to: '/list' },
+            { label: '异形节点 · 固定', to: '/skin-graph/fixed' },
+            { label: '异形节点 · 全量', to: '/skin-graph/list' },
+            { label: '异形卡片', to: '/skins' },
+            { label: '外框画册', to: '/skins-framed' }
           ],
           stressModes: [
             { label: '压测 · 固定高度', to: '/stress/fixed' },

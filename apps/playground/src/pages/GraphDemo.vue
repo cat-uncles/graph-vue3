@@ -6,6 +6,7 @@
     :loading-text="loadingText"
     :loading-progress="loadingProgress"
     :ctrl-options="ctrl"
+    :node-skin="skinDemo ? 'ticket' : 'glass'"
     :core-title="variant === 'core' ? '示例中心' : ''"
     :native-drawer="true"
     :edit-enabled="true"
@@ -25,9 +26,9 @@
     :show-column-import="true"
     :show-column-export="true"
     :show-column-filter="true"
-    :show-node-drag="true"
-    :show-node-checkbox="true"
-    :show-node-radio="true"
+    :show-node-drag="!skinDemo"
+    :show-node-checkbox="!skinDemo"
+    :show-node-radio="!skinDemo"
     :show-node-add="true"
     :add-ask-position="true"
     :show-node-info="true"
@@ -47,7 +48,7 @@
 
 <script>
 import RadialGraph from '@graph/radial-graph';
-import { makeSampleCols } from '@graph/radial-graph/core';
+import { makeSampleCols, makeSkinCols } from '@graph/radial-graph/core';
 
 export default {
   name: 'GraphDemo',
@@ -56,7 +57,9 @@ export default {
     /* 图谱模式：fixed = 固定高度（列内容放不下时列内滚动）；list = 全量展开（不滚动，拖动查看全部） */
     layoutMode: { type: String, default: 'fixed' },
     /* 展示形态：plain = 只显示列（默认）；core = 圆心区域（圆心 + 轨道 + 圆弧度） */
-    variant: { type: String, default: 'plain' }
+    variant: { type: String, default: 'plain' },
+    /* 异形节点皮肤演示：用 makeSkinCols 的数据 + 海报式皮肤 */
+    skinDemo: { type: Boolean, default: false }
   },
   data() {
     const core = this.variant === 'core';
@@ -71,7 +74,9 @@ export default {
         layoutMode: this.layoutMode,
         viewMode: 'fit',
         nodeActionPos: 'bottom',
-        colSpacing: 1,
+        /* 固定高度模式自动滚动（异形演示同样开启） */
+        contentSpeed: 1,
+        colSpacing: this.skinDemo ? 0.6 : 1,
         wheelZoom: true,
         /* 圆心形态：显示圆心 + 轨道，并开启圆弧度，能看出圆心区域与三列的环绕关系 */
         colArcBend: core ? 1 : 0,
@@ -112,7 +117,7 @@ export default {
       if (p < 40) return;
       clearInterval(this._fetchTimer);
       this._fetchTimer = null;
-      this.graphData = makeSampleCols();
+      this.graphData = this.skinDemo ? makeSkinCols(10000) : makeSampleCols();
       this.loading = false;
     }, 70);
   },

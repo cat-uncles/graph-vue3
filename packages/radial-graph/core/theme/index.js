@@ -11,13 +11,17 @@
  *   - palettes.js   每列颜色 + 连线颜色（本文件再允许 props 覆盖）
  *
  * 页面通过 props 选择皮肤 / 覆盖颜色，引擎启动或 setTheme 时调用 resolveTheme()：
- *   nodeSkin / headSkin / coreSkin / trackSkin / trainSkin : 皮肤名（nodeSkin: glass | light | dark）
+ *   nodeSkin / headSkin / coreSkin / trackSkin / trainSkin : 皮肤名
+ *     nodeSkin: glass | light | dark | ticket | stack | tab | fold | organic（后 5 种为异型轮廓）
  *   columnColors: 每列颜色数组（'#rrggbb' 或 { dot, edge }，按列循环）
  *   wireColors:   { direct, base, core } 连线颜色覆盖
  * 所有未知 / 缺省值都退回 light，参数非法不会抛错。
  */
 import { COLUMN_PALETTES, WIRE_COLORS, normalizeColor } from './palettes';
-import { NODE_SKINS, resolveNodeStyle, nodeSkinShape, nodeShapeInsets, nodeEdgeX, nodeShapeContains } from './nodeSkins';
+import {
+  NODE_SKINS, resolveNodeStyle, nodeSkinShape, nodeShapeInsets, nodeEdgeX, nodeShapeContains,
+  nodeShapeMetrics, nodeShapeGeom, nodeShapeDecor, nodeShapePathD, nodeDecorPathD, isIrregularShape
+} from './nodeSkins';
 import { PILL_SKINS } from './pillSkins';
 import { HEAD_SKINS, resolveHeadStyle } from './headSkins';
 import { CORE_SKINS } from './coreSkins';
@@ -79,7 +83,10 @@ export function resolveTheme(conf) {
   };
 }
 
-export { resolveNodeStyle, resolveHeadStyle, nodeSkinShape, nodeShapeInsets, nodeEdgeX, nodeShapeContains };
+export {
+  resolveNodeStyle, resolveHeadStyle, nodeSkinShape, nodeShapeInsets, nodeEdgeX, nodeShapeContains,
+  nodeShapeMetrics, nodeShapeGeom, nodeShapeDecor, nodeShapePathD, nodeDecorPathD, isIrregularShape
+};
 
 /** 取某列配色（按列循环）。 */
 export function columnAt(theme, ci) {

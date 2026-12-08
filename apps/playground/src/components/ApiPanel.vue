@@ -114,7 +114,7 @@
           </section>
           <section class="guide-sec">
             <h3>优化迭代（4 代，代码注释归纳）</h3>
-            <p class="guide-p">仓库不维护性能版本号；按实现形态可归纳为四代。压测路由 /#/stress/fixed|list（10 万 / 100 万）是验证入口。</p>
+            <p class="guide-p">仓库不维护性能版本号；按实现形态可归纳为四代。压测路由 /#/stress/fixed|list（10 万 / 100 万）与异形路由 /#/skin-graph/fixed|list（1 万）是验证入口。</p>
             <table class="api-table">
               <thead><tr><th>代</th><th>主题</th><th>代表方案</th><th>涉及文件</th></tr></thead>
               <tbody>
@@ -146,6 +146,7 @@
               <li>10 万节点全量逐节点布局 ~220ms/帧 → 缓冲带外只做一次 y 比较</li>
               <li>连线逐条绘制每帧 ~650 次 stroke → Path2D 合并后个位数</li>
               <li>10 万节点若每卡一张纹理会吃十几 GB → 懒烘焙 + LRU 后只保留可见的 256 张</li>
+              <li>1 万异形节点：同列共享纹理 ≈ 20 张；海报卡 1.5× 烘焙后长帧 p95 43 → 27ms，与 10 万普通节点同量级</li>
             </ul>
           </section>
         </div>
@@ -282,7 +283,7 @@ const DESC = {
   showColumnExport: '列头「导出」段',
   showColumnFilter: '列头筛选漏斗 + 节点多选面板',
   showColumnCountHint: '',
-  nodeSkin: '节点卡片皮肤：glass / light / dark',
+  nodeSkin: '节点卡片皮肤：glass / light / dark；异型 ticket 票券 / stack 层叠 / tab 标签 / fold 折页 / organic 柔边 / train 列车',
   headSkin: '列头皮肤：light / dark',
   coreSkin: '圆心皮肤：light / dark',
   trackSkin: '轨道皮肤：light / dark',
@@ -356,7 +357,7 @@ const FEATURES = [
   { title: '页头 / 页尾', items: ['总览条条目、跟随图谱 / 固定边缘', '宽度铺满 / 跟随列宽 / 自定义，左中右对齐'] },
   { title: '加载进度', items: ['内置进度条：数据阶段（接口）+ 渲染阶段（引擎构建）', 'auto / always / off、进度条 / 环形、阈值、文案可配', '设置面板可一键预览（按当前样式 / 文案播放一次）', '宿主可通过 loading props 或 showLoading() 接管'] },
   { title: '主题', items: ['浅色 / 深色皮肤（节点 / 列头 / 圆心 / 轨道 / 动车）', '调色板、逐列颜色、连线颜色覆盖'] },
-  { title: '性能', items: ['10 万 / 100 万节点渐进式构建', 'LOD 色块、纹理懒加载 + LRU 缓存'] },
+  { title: '性能', items: ['10 万 / 100 万节点渐进式构建', 'LOD 色块、纹理懒加载 + LRU 缓存', '异形节点 1 万演示：/#/skin-graph/fixed|list（纹理共享，全量/静止 60 FPS）'] },
   { title: '事件接管', items: ['全部业务动作对外抛事件（见「事件」页）', '监听后优先走页面：新增 / 导入 / 导出等不再弹内置窗口'] }
 ];
 
@@ -615,6 +616,8 @@ const PERF_SECTIONS = [
     items: [
       '按需烘焙 + LRU 256 张（NODE_TEX_MAX）：只烘画到的卡片，启动不再逐节点建离屏 canvas。',
       '同内容共享（NODE_TEX_SHARE WeakMap）：item + 列宽高 + 缩略图相同 ⇒ 复用一张纹理。',
+      '异形（海报式）皮肤共用同一套纹理管线：同列复用 item 时命中共享缓存（1 万节点约 20 张纹理）。',
+      '海报卡专用烘焙倍率（textures.js 的 nodeTexScale）：普通卡 3×，海报卡 1.5×。适配视图下纹理与显示像素约 1:1，逐帧 drawImage 填充量降约 75%，长帧 p95 43ms → 27ms；hover 预烘焙同步 1.5×；导出由 EXPORT_TEX_SCALE 抬升，仍按导出倍率烘焙，不受影响。',
       'hover 纹理预烘焙 + 独立 LRU 40：悬停只 drawImage，不缩放位图、不 shadowBlur。',
       '悬停操作栏整图预烘焙（getPillTexture）：每段高亮是另一张整图，切换只换图不重排字。',
       '启动预热 warmVisibleTextures / warmHoverTextures：首屏与首次悬停不卡。',
@@ -669,6 +672,7 @@ const PERF_TOP = [
   '连线 Path2D 批量：每帧几百次 stroke 合并为个位数。',
   '脏渲染 + 输入信号比较：空闲 / 同卡内移动时 CPU 接近 0。',
   'hover 整图预烘焙：悬停不卡、文字不闪。',
+  '海报卡按 1.5× 烘焙（普通卡 3×）：异形卡面积是普通卡 4–6 倍，降倍率后长帧 p95 43→27ms，与 10 万普通节点同量级。',
   'float32 局部坐标：超长列表下细线/箭头不再被量化掉。'
 ];
 
@@ -865,7 +869,7 @@ export default {
         ['show-wires / show-wire-create / show-wire-delete', '连线、拖拽建连、中点取消', '不显示'],
         ['native-drawer / detail-fetcher', '内置详情卡片 / 详情取数 (type, id)', 'true / 只用画布字段'],
         ['edit-enabled', '写操作总开关（有登录态时以登录态为准）', 'true'],
-        ['node-skin / head-skin / core-skin / track-skin / train-skin / pill-skin / palette', '各部件皮肤与调色板（light / dark / glass）', 'glass + light'],
+        ['node-skin / head-skin / core-skin / track-skin / train-skin / pill-skin / palette', '各部件皮肤与调色板（light / dark / glass；node-skin 另有 5 种异型）', 'glass + light'],
         ['column-colors / wire-colors', '逐列颜色 / 连线颜色覆盖', '跟随调色板'],
         ['export-variant / export-name / export-formats', '导出弹窗版本、文件名、格式白名单', 'simple / 内置名 / 全格式'],
         ['export-png-scales / export-svg-sizes / export-default-* / export-show-scale', '导出清晰度 / 尺寸档位与默认值', '内置档位'],
@@ -899,12 +903,14 @@ export default {
         ['cols[].type', 'point | task | path', '节点卡片样式类型'],
         ['cols[].speed', 'Number', '该列滚动速度倍率（默认 1）'],
         ['cols[].items', 'Array', '该列节点数组（顺序即列内顺序）'],
+        ['cols[].cardWidth', 'Number', '可选：该列卡片宽度（设置弹窗的按列宽度优先；海报式皮肤常用 300–340）'],
         ['cols[].relNext', 'Array', 'relNext[i]：本列第 i 个节点连到下一列的下标数组'],
         ['cols[].coreLinks', 'Array', '仅首列：圆心连到首列哪些节点'],
         ['cols[].actions / actionLabels', 'Array / Object', '可选：覆盖该列可用动作 / 操作段文案'],
-        ['items[]', 'Object', '节点：{ id, name, fullName, sub, badge, cardTag, meta, count, raw }'],
+        ['items[]', 'Object', '节点：{ id, name, fullName, sub, badge, cardTag, meta, footnote, count, raw, skin }'],
         ['cols[].relPrev', 'Array', 'relPrev[i]：本列第 i 个节点连到「上一列」的下标数组（右→左；仅 wireDirection=both 时渲染/建连）'],
-        ['cardTag', 'String', '卡片右上角层级标签（胶囊，如「基础 / 进阶」；不传不显示）'],
+        ['cardTag', 'String', '分类/眉标：普通皮肤是右上角胶囊；海报式异型皮肤是左上小字（tab 皮肤位于凸起下方）'],
+        ['footnote', 'String', '海报式皮肤按钮下方的小字（如票券日期；不传不显示）'],
         ['counts', 'Object', '可选，总览数量等页面自用数据']
       ]
     },
@@ -1065,22 +1071,27 @@ async submit() {
     title: '11. 主题与配色',
     bullets: [
       '皮肤：node-skin / head-skin / core-skin / track-skin / train-skin / pill-skin（light | dark | glass）。',
+      '异型节点：node-skin = ticket 票券 / stack 层叠 / tab 标签 / fold 折页 / organic 柔边 / train 列车（海报式排版 + 默认形状）。',
+      '海报式字段：cardTag = 左上眉标，name = 标题，sub = 说明，meta = 按钮文案，footnote = 按钮下小字，item.skin.thumb = 右侧插画 URL。',
+      '单节点覆盖：item.skin = 形状名（如 "fold"）或 { shape, bg, bgTop, bgBottom, title, sub, meta, border, radius, decor, poster, tagText, thumb }。',
       '调色板：palette（light / dark）；逐列颜色 column-colors；连线 wire-colors。',
       '皮肤与调色板都是 props，运行中变更会重绘。'
     ],
-    code: `<radial-graph
-  node-skin="glass" head-skin="light" core-skin="light"
-  palette="light"
-  :column-colors="['#ff6b6b', '#f5a623', '#3a8ee6']"
-  :wire-colors="{ direct: '#d94452', base: '#3a8ee6' }"
-/>`
+    code: `<radial-graph node-skin="ticket" head-skin="light" palette="light" />
+
+// 同一列里混用形状 / 配色
+graphData.cols[0].items.push({
+  name: '切角卡片',
+  skin: { shape: 'fold' }            // 也可写成 skin: 'fold'
+})`
   },
   {
     title: '12. 大数据性能',
     bullets: [
       '10 万 / 100 万节点建议：nodeLodPx 保持默认 36（低倍率画简化色块，放大恢复）。',
       '固定高度只渲染可视窗口，适合直播大屏；全量展开适合关系梳理（可拖动画布查看全部）。',
-      '压测页用 progressiveBuild 分帧构建 + 纹理 LRU；宿主页面避免把大数组放进 Vue 响应式 data（Vue2 尤其注意）。'
+      '压测页用 progressiveBuild 分帧构建 + 纹理 LRU；宿主页面避免把大数组放进 Vue 响应式 data（Vue2 尤其注意）。',
+      '异形节点：与普通卡同一套优化（按需烘焙 + 共享纹理）；海报卡面积大，纹理改 1.5× 烘焙后长帧 p95 约 27ms，与 10 万普通节点同量级。演示入口 /#/skin-graph/fixed|list。'
     ]
   },
   {

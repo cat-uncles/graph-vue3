@@ -138,7 +138,8 @@
  *                   显隐与宽高由设置面板「页头页尾」控制；也可用 ctrlOptions 预置，
  *                   宽度支持 full 铺满 / cols 跟随可见列宽+列间距 / custom 自定义 px；
  *                   位置 pageBarVerticalMode：follow 跟随图谱（默认，贴列带 + 内容上下沿）/ edge 固定上下边缘）
- *   nodeSkin / headSkin / coreSkin / trackSkin / trainSkin / pillSkin  换肤（nodeSkin: glass | light | dark，见 theme/）
+ *   nodeSkin / headSkin / coreSkin / trackSkin / trainSkin / pillSkin  换肤（nodeSkin: glass | light | dark +
+ *                   ticket 票券 | stack 层叠 | tab 标签 | fold 折页 | organic 柔边，见 theme/）
  *   palette / columnColors / wireColors                     列颜色 / 连线颜色覆盖
  *
  * 对外事件：
@@ -768,7 +769,7 @@ export default {
       default: false
     },
     /* ---------- 换肤 / 主题（theme/ 目录；全部可运行期切换） ---------- */
-    /** 节点卡片皮肤：glass（大屏默认，浅蓝玻璃）| light | dark（配色 + 内容 UI 布局） */
+    /** 节点卡片皮肤：glass（大屏默认）/ light / dark；异型：ticket 票券 | stack 层叠 | tab 标签 | fold 折页 | organic 柔边 */
     nodeSkin: { type: String, default: 'glass' },
     /** 列头皮肤：light | dark */
     headSkin: { type: String, default: 'light' },

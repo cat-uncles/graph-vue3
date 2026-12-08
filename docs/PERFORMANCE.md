@@ -12,7 +12,7 @@
 | 项 | 内容 |
 | --- | --- |
 | 目标 | 10 万节点：拖动 / 滚动 / 缩放 ≥ 45 FPS；100 万节点：可拖、可缩、可浏览、不 OOM |
-| 验证入口 | `/#/stress/fixed`、`/#/stress/list`（10 万 / 100 万两组） |
+| 验证入口 | `/#/stress/fixed`、`/#/stress/list`（10 万 / 100 万两组）；异形皮肤：`/#/skin-graph/fixed`、`/#/skin-graph/list`（1 万组） |
 | 测量 | rAF 帧率统计、`performance.now()` 构图计时、`performance.memory`（Chromium） |
 | 指标面板 | 压测悬浮窗：FPS / 帧间隔 / 构图耗时 / 堆内存 |
 
@@ -57,11 +57,17 @@
 - **做法**：
   - 懒烘焙：画到才烘；LRU 上限 `NODE_TEX_MAX = 256`；
   - 同内容共享：item + 列宽高 + 缩略图相同 ⇒ 一张纹理（WeakMap）；
+  - 异形（海报式）皮肤与普通皮肤共用同一套纹理管线：同列复用 item 对象时同样命中共享缓存（1 万异形节点实测仅约 20 张纹理）；
+  - **海报式异形卡专用烘焙倍率**（`textures.js` 的 `nodeTexScale`）：普通卡 3×，海报卡 1.5×。
+    - 原因：海报卡面积约是普通卡的 4–6 倍，逐帧 `drawImage` 的填充量成为瓶颈；平均 FPS 相近，但长帧抖动更重（p95 43ms、p99 57ms）。
+    - 效果：适配视图（fit）下纹理与显示像素约 1:1，清晰度足够；填充量降约 75%，长帧 p95 43 → 27ms，与 10 万普通节点同量级。
+    - 范围：hover 预烘焙（`hoverTexFor`）同步 1.5×；导出由 `S.EXPORT_TEX_SCALE` 抬升，仍按导出倍率烘焙，不受影响。
+    - 权衡：深度放大（>200%）时海报卡文字略软，适配与常规缩放无差别；
   - hover 预烘焙（放大 1.05 + 阴影一张图）独立 LRU 40；
   - 悬停操作栏按「每段高亮」预烘焙整图，切换只换图；
   - 启动预热首屏纹理与 hover 纹理（`globalAlpha=0` 上传 GPU）；
   - LRU 淘汰要同时清精灵上的纹理引用，否则引用泄漏。
-- **实现**：`engine/textures.js`（`texFor / bake / NODE_TEX_SHARE / hoverTexFor / dropNodeTex`）、`engine/nodes.js`（`getPillTexture / warmHoverTextures / warmVisibleTextures`）。
+- **实现**：`engine/textures.js`（`texFor / bake / nodeTexScale / NODE_TEX_SHARE / hoverTexFor / dropNodeTex`）、`engine/nodes.js`（`getPillTexture / warmHoverTextures / warmVisibleTextures`）。
 - **迁移**：2D Canvas 用离屏 canvas 当纹理；Three.js 用 `CanvasTexture`/纹理 atlas，LRU 管理 GPU 纹理，按需 `needsUpdate`，悬停态做独立贴图或 uniform。
 
 ### 4. 布局层
@@ -156,6 +162,7 @@
 | 10 万节点全量逐节点布局 | ~220ms/帧 → 缓冲带外只做一次 y 比较 |
 | 连线逐条绘制 | 每帧 ~650 次 stroke → Path2D 合并后个位数 |
 | 10 万节点纹理 | 每卡一张离屏 canvas 约十几 GB → 懒烘焙 + LRU 后保留 256 张 |
+| 1 万异形（海报式）节点 | 同列复用 item ⇒ 仅约 20 张共享纹理；海报卡 1.5× 烘焙（普通卡 3×），长帧 p95 43 → 27ms；平均帧率与 10 万普通节点持平 |
 
 ---
 

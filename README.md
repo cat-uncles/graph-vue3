@@ -142,6 +142,7 @@ import { startEngine, makeSampleCols } from '@graph/radial-graph/core';
 | `type` | `'point' \| 'task' \| 'path'` | 是 | 节点卡片样式类型 |
 | `speed` | number | 否 | 该列滚动速度倍率（默认 1，与全局 `contentSpeed` 相乘） |
 | `items` | Item[] | 是 | 该列节点数组（数组顺序 = 列内顺序） |
+| `cardWidth` | number | 否 | 该列卡片宽度（逻辑 px；设置弹窗里的按列宽度优先） |
 | `relNext` | number[][] | 否 | `relNext[i]` = 本列第 i 个节点连到**下一列**的节点下标数组；缺省/空 = 无连线 |
 | `coreLinks` | number[] | 否 | **仅首列**：圆心连到首列哪些节点的下标；缺省 = 不连圆心 |
 | `actions` / `columnActions` | string[] | 否 | 覆盖该列可用的新增/导入/导出等动作（不传用全局配置） |
@@ -156,10 +157,16 @@ import { startEngine, makeSampleCols } from '@graph/radial-graph/core';
 | `fullName` | string | 全名（详情 / 搜索展示） |
 | `sub` | string | 副行文字（如「3 个主题 · 6 个事项」） |
 | `badge` | string | 次要标签 |
-| `cardTag` | string | 卡片右上角层级标签（胶囊，如「基础 / 进阶」；不传不显示） |
-| `meta` | string | 附加说明行 |
+| `cardTag` | string | 分类 / 眉标：普通皮肤是右上角胶囊；异型海报皮肤是左上小字（`tab` 位于凸起下方） |
+| `meta` | string | 附加说明行；异型海报皮肤下渲染成按钮文案 |
+| `footnote` | string | 异型海报皮肤按钮下方的小字（如票券日期；不传不显示） |
 | `count` | number | 数量（卡内数字） |
+| `skin` | string \| Object | 单节点皮肤覆盖：形状名（`pill / square / irregular / ticket / stack / tab / fold / organic / train`），或 `{ shape, bg, bgTop, bgBottom, title, sub, meta, border, radius, decor, poster, tagText, thumb }` |
 | `raw` | Object | 原始业务对象，原样透传（详情 / 自定义操作可读） |
+
+节点卡片皮肤（`node-skin`）除 `glass / light / dark` 外还有 6 种异型：`ticket` 票券齿孔、`stack` 柔和层叠、`tab` 标签凸起、`fold` 切角折页、`organic` 有机软边、`train` 列车车头。它们使用**海报式排版**：`cardTag` 眉标、`name` 大标题、`sub` 说明、`meta` 按钮、`footnote` 脚注、插画（皮肤自带 `stamp / stopwatch / notebook / document / coffee / train` 资源）。异型皮肤默认使用对应形状，单个节点仍可用 `skin` 覆盖（同一列可混用）。
+
+列数据还可写 `cardWidth`（逻辑 px）直接指定该列卡片宽度，设置弹窗里的按列宽度优先于它。
 
 **为什么根是 `{ cols }` 而不是裸数组**
 

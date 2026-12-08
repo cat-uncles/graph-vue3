@@ -17,11 +17,11 @@ import { texFor, hoverTexFor, cardSize, nodeLead, rebuildColumnTextures, resetCa
 import { col, roundRectPath, txt, isLight } from './theme';
 import { DISPLAY_TEXTS } from '../config/displayTexts';
 
-/** 某精灵对应节点的形状（只读 item.skin）：端口 / 控件 / 命中 / 高亮共用。 */
+/** 某精灵对应节点的形状（item.skin 优先，回退全局皮肤默认 shape）：端口 / 控件 / 命中 / 高亮共用。 */
 function spriteShape(ns) {
   if (!ns || ns.core) return 'pill';
   const c = COLS[ns.ci];
-  return nodeSkinShape(c && c.items && c.items[ns.ii]);
+  return nodeSkinShape(c && c.items && c.items[ns.ii], S.THEME && S.THEME.node);
 }
 
 function mkSprite() {

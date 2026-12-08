@@ -981,7 +981,14 @@ const INTERACTIONS = [
 ];
 
 const SKIN_FIELDS = [
-  { key: 'nodeSkin', label: '节点卡片', options: [['glass', '玻璃'], ['light', '浅色'], ['dark', '深色']] },
+  {
+    key: 'nodeSkin',
+    label: '节点卡片',
+    options: [
+      ['glass', '玻璃'], ['light', '浅色'], ['dark', '深色'],
+      ['ticket', '票券'], ['stack', '层叠'], ['tab', '标签'], ['fold', '折页'], ['organic', '柔边'], ['train', '列车']
+    ]
+  },
   { key: 'headSkin', label: '列头', options: [['light', '浅色'], ['dark', '深色']] },
   { key: 'coreSkin', label: '圆心区域', options: [['light', '浅色'], ['dark', '深色']] },
   { key: 'trackSkin', label: '轨道', options: [['light', '浅色'], ['dark', '深色']] },

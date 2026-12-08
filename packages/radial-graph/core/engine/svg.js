@@ -24,7 +24,7 @@ import { wirePaintModel } from './nodes';
 import { forEachVisibleRelation } from './relations';
 import { layoutHeads, headBand } from './rails';
 import { col } from './theme';
-import { columnAt, resolveHeadStyle } from '../theme';
+import { columnAt, resolveHeadStyle, nodeDecorPathD } from '../theme';
 import { renderSvgScene, fmt } from './svg-render';
 import { DISPLAY_TEXTS } from '../config/displayTexts';
 
@@ -359,6 +359,16 @@ export async function buildFullGraphSvg(options) {
       const img = await inlineImage(L.thumb.url, cache);
       if (img) thumb = { href: img.href, x: L.thumb.x, y: L.thumb.y, w: L.thumb.w, h: L.thumb.h };
     }
+    const mapDecor = (list) => (list || []).map(e => ({
+      d: nodeDecorPathD(e),
+      fill: e.fill || null,
+      alpha: e.alpha,
+      stroke: e.stroke || null,
+      width: e.width,
+      dash: e.dash,
+      clip: !!e.clip
+    })).filter(e => e.d);
+    const decor = L.decor || { under: [], over: [] };
     cards.push({
       x: pos.x,
       y: pos.y,
@@ -370,6 +380,10 @@ export async function buildFullGraphSvg(options) {
       H: L.H,
       fill: typeof L.style.bg === 'string' ? L.style.bg : '#' + ((L.style.bg >>> 0).toString(16)).padStart(6, '0'),
       fillAlpha: L.style.bgAlpha,
+      // 渐变底（Canvas 已支持；导出同步成 <linearGradient>）
+      fillTop: L.style.bgTop,
+      fillBottom: L.style.bgBottom,
+      decor: { under: mapDecor(decor.under), over: mapDecor(decor.over) },
       bgImage,
       thumb,
       border: typeof (L.style.border != null ? L.style.border : L.edge) === 'string'
@@ -403,7 +417,52 @@ export async function buildFullGraphSvg(options) {
         size: L.tag.size,
         color: col(L.tag.color, 1),
         line: L.tag.line != null ? col(L.tag.line, 1) : null,
-        lineWidth: L.tag.lineWidth
+        lineWidth: L.tag.lineWidth,
+        plain: !!L.tag.plain
+      } : null,
+      poster: L.poster ? {
+        eyebrow: L.poster.eyebrow ? {
+          text: L.poster.eyebrow.text,
+          x: L.poster.eyebrow.x,
+          y: L.poster.eyebrow.y,
+          size: L.poster.eyebrow.size,
+          color: col(L.poster.eyebrow.color, 1),
+          letterSpacing: L.poster.eyebrow.letterSpacing || 0
+        } : null,
+        title: {
+          x: L.poster.title.x,
+          firstY: L.poster.title.firstY,
+          lineH: L.poster.title.lineH,
+          size: L.poster.title.size,
+          color: col(L.poster.title.color, 1),
+          lines: L.poster.title.lines
+        },
+        desc: L.poster.desc ? {
+          x: L.poster.desc.x,
+          firstY: L.poster.desc.firstY,
+          lineH: L.poster.desc.lineH,
+          size: L.poster.desc.size,
+          color: col(L.poster.desc.color, 1),
+          lines: L.poster.desc.lines
+        } : null,
+        btn: L.poster.btn ? {
+          x: L.poster.btn.x,
+          y: L.poster.btn.y,
+          w: L.poster.btn.w,
+          h: L.poster.btn.h,
+          r: L.poster.btn.r,
+          size: L.poster.btn.size,
+          text: L.poster.btn.text,
+          fill: col(L.poster.btn.bg, 1),
+          color: col(L.poster.btn.color, 1)
+        } : null,
+        foot: L.poster.foot ? {
+          text: L.poster.foot.text,
+          x: L.poster.foot.x,
+          y: L.poster.foot.y,
+          size: L.poster.foot.size,
+          color: col(L.poster.foot.color, 1)
+        } : null
       } : null
     });
     addBox(pos.x, pos.y, pos.w, pos.h);

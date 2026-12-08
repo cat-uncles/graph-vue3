@@ -10,6 +10,9 @@
  * 坐标全部是**世界坐标**（与画布同一套），通过根 `<g translate(dx,dy)>` 平移到
  * 输出原点；不经过视口 / pan / zoom —— 所以长图不会分页、不会拼缝。
  */
+import { nodeShapePathD } from '../theme/nodeSkins';
+
+export { nodeShapePathD };
 
 /** XML 文本转义（属性值 / 文本节点都走它）。 */
 export function escapeXml(value) {
@@ -58,33 +61,6 @@ export function textBaselineY(mode, y, size) {
   return y + size * 0.82;
 }
 
-/**
- * 卡片 / 列头轮廓 path（与 theme/nodeSkins.js 的 nodeShapePath 同一套几何）：
- * pill = 圆角矩形、square = 直角、irregular = 左上 + 右下削角。
- */
-export function nodeShapePathD(shape, x, y, w, h, r) {
-  if (!(w > 0) || !(h > 0)) return '';
-  if (shape === 'square') {
-    return `M${x},${y}H${x + w}V${y + h}H${x}Z`;
-  }
-  if (shape === 'irregular') {
-    const cut = Math.min(h * 0.42, w * 0.08);
-    return `M${x + cut},${y}H${x + w}L${x + w - cut},${y + h}H${x}Z`;
-  }
-  const rr = Math.max(0, Math.min(r, h / 2, w / 2));
-  return (
-    `M${x + rr},${y}` +
-    `H${x + w - rr}` +
-    `A${rr},${rr} 0 0 1 ${x + w},${y + rr}` +
-    `V${y + h - rr}` +
-    `A${rr},${rr} 0 0 1 ${x + w - rr},${y + h}` +
-    `H${x + rr}` +
-    `A${rr},${rr} 0 0 1 ${x},${y + h - rr}` +
-    `V${y + rr}` +
-    `A${rr},${rr} 0 0 1 ${x + rr},${y}Z`
-  );
-}
-
 /** 折线 path（轨道 / 连线兜底）。 */
 function polylineD(points) {
   if (!Array.isArray(points) || points.length < 2) return '';
@@ -122,6 +98,9 @@ function textEl(spec) {
   const strokeAttrs = stroke
     ? { stroke, 'stroke-width': fmt(spec.strokeWidth || 1), 'stroke-linejoin': 'round', 'paint-order': 'stroke' }
     : {};
+  const spacingAttrs = spec.letterSpacing
+    ? { 'letter-spacing': fmt(spec.letterSpacing) }
+    : {};
   const lineH = Number(spec.lineH) || 0;
   const first = Number(spec.firstY);
   if (!Number.isFinite(first)) return '';
@@ -131,7 +110,7 @@ function textEl(spec) {
     const y = fmt(textBaselineY(base, first + i * lineH, Number(size)));
     if (y == null) return;
     rows.push(
-      `<text ${attrs({ x, y, 'font-size': size, 'font-weight': weight, fill, 'text-anchor': anchor, ...strokeAttrs })}>${escapeXml(line)}</text>`
+      `<text ${attrs({ x, y, 'font-size': size, 'font-weight': weight, fill, 'text-anchor': anchor, ...strokeAttrs, ...spacingAttrs })}>${escapeXml(line)}</text>`
     );
   });
   return rows.join('');
@@ -189,13 +168,46 @@ function renderCard(card, index, defs) {
   if (!shapeD) return '';
   const clipId = 'cardclip' + index;
   const hasImage = card.bgImage && card.bgImage.href;
-  if (hasImage) {
+  const decor = card.decor || {};
+  const under = decor.under || [];
+  const over = decor.over || [];
+  const hasClipDecor = over.some(e => e.clip);
+  const hasThumb = !!(card.thumb && card.thumb.href);
+  // tab 向上、organic 向右轻微越出卡片，插画不裁剪
+  // tab 向上越出、train 叠在卡片顶上：插画都不裁剪
+  const thumbClip = hasThumb && card.shape !== 'tab' && card.shape !== 'organic' && card.shape !== 'train';
+  // 背景图 / 裁剪内装饰 / 插画：都需要 body clipPath
+  if (hasImage || hasClipDecor || thumbClip) {
     parts.push(`<clipPath id="${clipId}"><path d="${shapeD}"/></clipPath>`);
+  }
+  const decorPath = (e) => {
+    if (!e || !e.d) return;
+    const a = { d: e.d, fill: e.fill || 'none', 'fill-opacity': fmt(e.alpha == null ? 1 : e.alpha) };
+    if (e.stroke) {
+      a.stroke = e.stroke;
+      a['stroke-width'] = fmt(e.width || 1);
+      if (e.dash && e.dash.length) a['stroke-dasharray'] = e.dash.join(' ');
+    }
+    if (e.clip) a['clip-path'] = `url(#${clipId})`;
+    parts.push(`<path ${attrs(a)}/>`);
+  };
+  // 1) 主体之前：层叠背板
+  under.forEach(decorPath);
+  let bodyFill = cssColor(card.fill);
+  if (card.fillTop != null && card.fillBottom != null && defs && defs.list) {
+    const gid = 'cardgrad' + index;
+    defs.list.push(
+      `<linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1">` +
+      `<stop offset="0" stop-color="${cssColor(card.fillTop)}"/>` +
+      `<stop offset="1" stop-color="${cssColor(card.fillBottom)}"/>` +
+      '</linearGradient>'
+    );
+    bodyFill = `url(#${gid})`;
   }
   parts.push(
     `<path ${attrs({
       d: shapeD,
-      fill: cssColor(card.fill),
+      fill: bodyFill,
       'fill-opacity': fmt(card.fillAlpha == null ? 1 : card.fillAlpha),
       stroke: 'none'
     })}/>`
@@ -211,17 +223,8 @@ function renderCard(card, index, defs) {
       par: 'none'
     }, { 'clip-path': `url(#${clipId})` }));
   }
-  if (card.thumb && card.thumb.href) {
-    const th = card.thumb;
-    parts.push(imageUse(defs, {
-      href: th.href,
-      x: th.x,
-      y: th.y,
-      w: th.w,
-      h: th.h,
-      par: 'xMidYMid meet'
-    }));
-  }
+  // 2) 主体之后：票根底 / 凸起底 / 虚线 / 折角（clip 条目套 body clipPath）
+  over.forEach(decorPath);
   if (card.borderWidth > 0) {
     parts.push(
       `<path ${attrs({
@@ -231,6 +234,17 @@ function renderCard(card, index, defs) {
         'stroke-width': fmt(card.borderWidth)
       })}/>`
     );
+  }
+  if (card.thumb && card.thumb.href) {
+    const th = card.thumb;
+    parts.push(imageUse(defs, {
+      href: th.href,
+      x: th.x,
+      y: th.y,
+      w: th.w,
+      h: th.h,
+      par: card.thumbPar || 'xMidYMid meet'
+    }, thumbClip ? { 'clip-path': `url(#${clipId})` } : {}));
   }
   (card.grip || []).forEach(dot => {
     const cx = fmt(dot.cx);
@@ -248,28 +262,111 @@ function renderCard(card, index, defs) {
     }
   }
   (card.texts || []).forEach(t => parts.push(textEl(t)));
-  if (card.tag) {
-    const tag = card.tag;
-    parts.push(
-      rectSpec(tag, {
-        fill: cssColor(tag.fill),
-        'fill-opacity': fmt(tag.fillAlpha == null ? 0.92 : tag.fillAlpha)
-      })
-    );
-    parts.push(
-      textEl({
-        x: tag.x + tag.w / 2,
-        firstY: tag.y + tag.h / 2,
-        size: tag.size,
+  if (card.poster) {
+    const P = card.poster;
+    if (P.eyebrow) {
+      parts.push(textEl({
+        x: P.eyebrow.x,
+        firstY: P.eyebrow.y,
+        size: P.eyebrow.size,
+        weight: 'bold',
+        color: P.eyebrow.color,
+        letterSpacing: P.eyebrow.letterSpacing || 0,
+        anchor: 'start',
+        baseline: 'middle',
+        lines: [P.eyebrow.text]
+      }));
+    }
+    if (P.title) {
+      parts.push(textEl({
+        x: P.title.x,
+        firstY: P.title.firstY,
+        size: P.title.size,
+        weight: 'bold',
+        color: P.title.color,
+        anchor: 'start',
+        baseline: 'middle',
+        lineH: P.title.lineH,
+        lines: P.title.lines
+      }));
+    }
+    if (P.desc) {
+      parts.push(textEl({
+        x: P.desc.x,
+        firstY: P.desc.firstY,
+        size: P.desc.size,
         weight: 'normal',
-        color: tag.color,
-        stroke: tag.line,
-        strokeWidth: tag.lineWidth,
+        color: P.desc.color,
+        anchor: 'start',
+        baseline: 'top',
+        lineH: P.desc.lineH,
+        lines: P.desc.lines
+      }));
+    }
+    if (P.btn) {
+      parts.push(rectSpec(P.btn, { fill: P.btn.fill, 'fill-opacity': 1 }));
+      parts.push(textEl({
+        x: P.btn.x + P.btn.w / 2,
+        firstY: P.btn.y + P.btn.h / 2,
+        size: P.btn.size,
+        weight: 'bold',
+        color: P.btn.color,
         anchor: 'middle',
         baseline: 'middle',
-        lines: [tag.text]
-      })
-    );
+        lines: [P.btn.text]
+      }));
+    }
+    if (P.foot) {
+      parts.push(textEl({
+        x: P.foot.x,
+        firstY: P.foot.y,
+        size: P.foot.size,
+        weight: 'normal',
+        color: P.foot.color,
+        anchor: 'start',
+        baseline: 'middle',
+        lines: [P.foot.text]
+      }));
+    }
+  }
+  if (card.tag) {
+    const tag = card.tag;
+    if (tag.plain) {
+      // tab 凸起：纯文字，左对齐画在凸起里（凸起本身就是标签底）
+      parts.push(
+        textEl({
+          x: tag.x,
+          firstY: tag.y + tag.h / 2,
+          size: tag.size,
+          weight: 'bold',
+          color: tag.color,
+          anchor: 'start',
+          baseline: 'middle',
+          lines: [tag.text]
+        })
+      );
+    } else {
+      parts.push(
+        rectSpec(tag, {
+          fill: cssColor(tag.fill),
+          'fill-opacity': fmt(tag.fillAlpha == null ? 0.92 : tag.fillAlpha)
+        })
+      );
+      parts.push(
+        textEl({
+          x: tag.x + tag.w / 2,
+          firstY: tag.y + tag.h / 2,
+          size: tag.size,
+          weight: 'normal',
+          color: tag.color,
+          stroke: tag.line,
+          strokeWidth: tag.lineWidth,
+          anchor: 'middle',
+          baseline: 'middle',
+          lines: [tag.text]
+        })
+      );
+    }
   }
   return `<g ${attrs({ transform: `translate(${tx},${ty}) scale(${s})`, opacity })}>${parts.join('')}</g>`;
 }
