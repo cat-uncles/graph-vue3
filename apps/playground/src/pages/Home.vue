@@ -58,6 +58,20 @@ export default {
             { label: '压测 · 固定高度', to: '/stress/fixed' },
             { label: '压测 · 全量展开', to: '/stress/list' }
           ]
+        },
+        {
+          key: 'map3d',
+          short: '3D',
+          name: '3D 区域地图',
+          tag: 'Canvas 2D',
+          desc: '软件 3D 渲染的行政区划地图：立体顶面 + 挤出侧墙、真实材质贴图、光柱 / 标记 / 飞线、多级下钻、360° 旋转与缩放；含广东、全国两张地图、1000 条数据压测及 1:1 复刻的数据大屏示例。',
+          visual: 'linear-gradient(135deg,#e9faf5 0%,#9de8d9 100%)',
+          modes: [
+            { label: '广东地图', to: '/map-3d' },
+            { label: '中国地图', to: '/map-3d/china' },
+            { label: '大数据测试', to: '/map-3d/bigdata' },
+            { label: '数据大屏', to: '/map-3d/screen' }
+          ]
         }
         /* 新图谱在这里追加一张卡片，例如：
         {

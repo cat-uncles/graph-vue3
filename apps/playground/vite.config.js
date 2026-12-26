@@ -13,7 +13,9 @@ export default defineConfig({
     alias: [
       { find: '@graph/shared', replacement: r('../../packages/shared/src') },
       { find: '@graph/radial-graph/core', replacement: r('../../packages/radial-graph/core') },
-      { find: '@graph/radial-graph', replacement: r('../../packages/radial-graph/view') }
+      { find: '@graph/radial-graph', replacement: r('../../packages/radial-graph/view') },
+      { find: '@graph/map-3d/core', replacement: r('../../packages/map-3d/core') },
+      { find: '@graph/map-3d', replacement: r('../../packages/map-3d/view') }
     ]
   },
   server: {

@@ -10,6 +10,9 @@ importers:
 
   apps/playground:
     dependencies:
+      '@graph/map-3d':
+        specifier: workspace:*
+        version: link:../../packages/map-3d
       '@graph/radial-graph':
         specifier: workspace:*
         version: link:../../packages/radial-graph
@@ -38,6 +41,18 @@ importers:
       vite:
         specifier: ^5.4.21
         version: 5.4.21
+
+  packages/map-3d:
+    devDependencies:
+      '@vitejs/plugin-vue':
+        specifier: ^5.2.4
+        version: 5.2.4(vite@5.4.21)(vue@3.5.46)
+      vite:
+        specifier: ^5.4.21
+        version: 5.4.21
+      vue:
+        specifier: ^3.5.46
+        version: 3.5.46
 
   packages/radial-graph:
     dependencies:

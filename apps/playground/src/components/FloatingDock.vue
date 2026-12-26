@@ -1,34 +1,18 @@
 <template>
-  <float-panel storage-key="rg-demo-dock" side="left" title="图谱演示">
-    <div class="dock-sec">
-      <div class="dock-cap">演示</div>
+  <float-panel storage-key="rg-demo-dock" side="left" :title="currentModule.title">
+    <div v-for="sec in currentModule.sections" :key="sec.cap" class="dock-sec">
+      <div class="dock-cap">{{ sec.cap }}</div>
       <router-link
-        v-for="it in DEMO_ITEMS"
-        :key="it.to"
+        v-for="it in sec.items"
+        :key="currentModule.kind + it.to"
         :to="it.to"
         class="dock-item"
         exact-active-class="on"
       >{{ it.label }}</router-link>
     </div>
     <div class="dock-sec">
-      <div class="dock-cap">异形节点</div>
-      <router-link
-        v-for="it in SKIN_ITEMS"
-        :key="it.to"
-        :to="it.to"
-        class="dock-item"
-        exact-active-class="on"
-      >{{ it.label }}</router-link>
-    </div>
-    <div class="dock-sec">
-      <div class="dock-cap">压测</div>
-      <router-link
-        v-for="it in STRESS_ITEMS"
-        :key="it.to"
-        :to="it.to"
-        class="dock-item"
-        exact-active-class="on"
-      >{{ it.label }}</router-link>
+      <div class="dock-cap">导航</div>
+      <router-link to="/" class="dock-item" exact-active-class="on">返回首页</router-link>
     </div>
     <button type="button" class="dock-api" @click="$emit('open-api')">功能 / API</button>
   </float-panel>
@@ -43,7 +27,6 @@ export default {
   data() {
     return {
       DEMO_ITEMS: [
-        { label: '首页', to: '/' },
         { label: '固定高度', to: '/fixed' },
         { label: '固定高度 · 圆心', to: '/fixed-core' },
         { label: '全量展开', to: '/list' }
@@ -54,11 +37,40 @@ export default {
         { label: '异形卡片', to: '/skins' },
         { label: '外框画册', to: '/skins-framed' }
       ],
+      MAP_ITEMS: [
+        { label: '广东地图', to: '/map-3d' },
+        { label: '中国地图', to: '/map-3d/china' },
+        { label: '大数据测试', to: '/map-3d/bigdata' },
+        { label: '数据大屏', to: '/map-3d/screen' }
+      ],
       STRESS_ITEMS: [
         { label: '固定高度', to: '/stress/fixed' },
         { label: '全量展开', to: '/stress/list' }
       ]
     };
+  },
+  computed: {
+    // 按模块区分菜单（与首页卡片一致）：径向关系图谱 / 3D 区域地图，只显示当前模块的入口
+    currentModule() {
+      const p = this.$route.path || '';
+      if (p.startsWith('/map-3d')) {
+        return {
+          kind: 'map3d',
+          title: '3D 区域地图',
+          sections: [{ cap: '演示', items: this.MAP_ITEMS }]
+        };
+      }
+      // 径向关系图谱模块：常规演示 + 异形节点 + 压测
+      return {
+        kind: 'radial',
+        title: '径向关系图谱',
+        sections: [
+          { cap: '演示', items: this.DEMO_ITEMS },
+          { cap: '异形节点', items: this.SKIN_ITEMS },
+          { cap: '压测', items: this.STRESS_ITEMS }
+        ]
+      };
+    }
   }
 };
 </script>

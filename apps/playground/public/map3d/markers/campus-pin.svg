@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="80" viewBox="0 0 64 80">
+  <defs>
+    <linearGradient id="pinG" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#22cbae"/>
+      <stop offset="1" stop-color="#0a6f5d"/>
+    </linearGradient>
+  </defs>
+  <path d="M32 3C16.5 3 4 15.2 4 30.4 4 50.5 32 77 32 77s28-26.5 28-46.6C60 15.2 47.5 3 32 3z" fill="url(#pinG)" stroke="#ffffff" stroke-width="3"/>
+  <circle cx="32" cy="29" r="14" fill="#ffffff" fill-opacity=".95"/>
+  <path d="M32 19.5l13 6-13 6-13-6 13-6z" fill="#0a6f5d"/>
+  <path d="M23 30.5v6.2c0 3.4 4 6.3 9 6.3s9-2.9 9-6.3v-6.2" fill="none" stroke="#0a6f5d" stroke-width="2.6" stroke-linecap="round"/>
+</svg>

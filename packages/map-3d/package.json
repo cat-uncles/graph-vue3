@@ -1,0 +1,36 @@
+{
+  "name": "@graph/map-3d",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Canvas 2D 软件 3D 地图：框架无关引擎 + Vue 3.5 封装（一种图谱 = 一个包）",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "import": "./dist/index.js"
+    },
+    "./core": {
+      "import": "./dist/core.js"
+    },
+    "./style.css": "./dist/style.css",
+    "./package.json": "./package.json"
+  },
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "scripts": {
+    "build": "vite build --config vite.lib.config.js"
+  },
+  "peerDependencies": {
+    "vue": "^3.5.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^5.2.4",
+    "vite": "^5.4.21",
+    "vue": "^3.5.46"
+  }
+}

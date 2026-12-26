@@ -9,6 +9,9 @@ packages/
   radial-graph/    @graph/radial-graph      一种图谱一个包，可单独构建 / 发布
     core/          框架无关：引擎 / 主题 / 导出 / 文案 / 资源 / demo（纯 JS，零 .vue）
     view/          视图封装（index.vue + components + export/*.vue）
+  map-3d/          @graph/map-3d             Canvas 2D 软件 3D 行政区划地图（立体顶面 / 光柱 / 标记 / 飞线 / 材质贴图 / 多级下钻）
+    core/          框架无关引擎（createRegionMap3D + 主题色阶）
+    view/          Vue 3 封装 <region-map-3d>
   （以后新增图谱就新建一个文件夹，如 packages/three-graph/{core,view}）
   shared/          @graph/shared            跨图谱通用小工具：资源路径 / 全屏 / toast / 主线程让出
 apps/
@@ -31,6 +34,7 @@ pnpm dev          # http://localhost:5173
 pnpm build:lib    # 只打图谱包 → packages/radial-graph/dist
 pnpm build:demo   # 只构建 demo → apps/playground/dist
 pnpm build        # 先打图谱包、再构建 demo（pnpm -r，按依赖顺序）
+pnpm --filter @graph/map-3d build   # 只打 3D 地图包 → packages/map-3d/dist
 pnpm preview
 ```
 
@@ -42,6 +46,7 @@ pnpm preview
 - `/#/list`：同一份数据 · **全量展开**（节点不滚动，拖动 / 滚轮查看全部）
 - 右上角「功能 / API」按钮：打开面板查看 **功能清单 / Props 参数表 / 事件表**（Props 表直接读组件真实定义）
 - `/#/stress/fixed`、`/#/stress/list`：压测（同样分固定高度 / 全量展开；参数走查询串 `?n=100000&cols=10&connect=0|1&fanout=1|5&view=actual|fit`，鸟瞰图 / 图例 / 搜索 / 设置 / 全屏 / 列头数量等界面功能已开启）
+- `/#/map-3d`：3D 行政区划地图 · 广东（广东省 21 地市，6 组图例，可下钻到区县）；`/#/map-3d/china`：3D 行政区划地图 · 中国（全国 34 省级行政区，6 大区域图例，支持省 / 市两级下钻）；均支持真实材质贴图 / 光柱 / 标记 / 轨迹飞线 / 图层样式控制，见 **[docs/MAP3D.md](docs/MAP3D.md)**
 
 ## 新增另一种图谱
 
