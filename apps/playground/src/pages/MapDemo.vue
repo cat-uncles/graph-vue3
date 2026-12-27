@@ -99,7 +99,7 @@
           ><span class="md-mode-ico" aria-hidden="true">↻</span>旋转</button>
         </div>
         <i class="md-sep" aria-hidden="true" />
-        <button type="button" class="md-tool md-toggle" :class="{ on: hoverFocus }" :aria-pressed="hoverFocus" title="聚焦模式：悬停板块时其它板块淡出并隐藏其它光柱与标记" @click="hoverFocus = !hoverFocus">聚焦</button>
+        <button type="button" class="md-tool md-toggle" :class="{ on: hoverFocus }" :aria-pressed="hoverFocus" title="聚焦模式：悬停板块时只显示当前板块的柱状、散点等内容，其它板块淡出并隐藏" @click="hoverFocus = !hoverFocus">聚焦</button>
         <button type="button" class="md-tool" title="复位：回到默认视角与位置" @click="resetView">复位</button>
         <button type="button" class="md-tool md-tool-refresh" title="按当前开关与样式重播整套出场动画（不清空按钮状态）" @click="refreshMap">刷新</button>
         <button type="button" class="md-tool" title="导出地图（PNG 图片 / Excel 表格 / JSON 数据）" @click="openExport">导出</button>
@@ -554,7 +554,7 @@ const API_PROPS = [
   ['drillableAdcodes', 'Array | null', 'null', '可下钻的板块 adcode 白名单；null 表示不限（按 adcode 限制下钻）'],
   ['drillableLevels', 'Array | null', 'null', "可下钻的板块 level 白名单；如 ['province', 'city'] 仅省级 / 地市级可下钻（中国地图示例使用）"],
   ['showLoading', 'Boolean', 'false', '是否显示地图加载 loading 遮罩'],
-  ['hoverFocus', 'Boolean', 'false', '聚焦模式：鼠标移入板块时其它板块淡出，其它板块光柱与标签隐藏'],
+  ['hoverFocus', 'Boolean', 'false', '聚焦模式：鼠标移入板块时只显示当前板块的光柱 / 标记 / 扩散点 / 飞线 / 标签，其它板块淡出并隐藏（独立于 liftOnHover）'],
   ['palette', 'Object', 'null', '主题色阶覆盖 { c1..c9 }（内置 BRAND_PALETTES：techBlue 科技浅蓝 / partyRed 党中央红 / jade / danxia）；不传时读取 CSS 变量 --td-brand-color-1..9'],
   ['mapTexture', 'String | Object', 'null', '地图材质贴图：图片 URL，或 { url | image, bounds, opacity, tileSize, repeat, blend }；bounds:[minLng,minLat,maxLng,maxLat] 按真实地理范围对齐当前地图投影（多级下钻自动裁取），tileSize 为平铺模式'],
   ['markers', 'Array', '[]', "标记数据：{ type: 'ripple' | 其它（标记点）, style, lng, lat, name, label, color, size, image, duration, group, tipLines, tipHint, payload }；标记点样式由 markerStyle（光点 / 图钉 / 图片标记）统一控制（也兼容逐项 style：dot halo/pin/ring、image plain/circle/square），扩散点由 rippleStyle（wave/radar/pulse）控制"],
@@ -786,7 +786,7 @@ export default {
   computed: {
     panelState() {
       const obj = {};
-      const keys = ['backgroundStyle','compassStyle','decorSize','dynamicBgSize','edgeGlowSize','edgeGlowStyle','flyLineSize','flyLineStyle','liftOnHover','markerLabelStyle','markerSize','markerStyle','pillarLabelColor','pillarLabelLight','pillarLabelStyle','pillarSize','pillarStyle','regionLabelStyle','rippleLabelStyle','rippleSize','rippleStyle','showFlyLines','showLegend','showMarkerLabels','showMarkers','showPillarLabels','showPillars','showRegionColors','showRegionLabels','showRippleLabels','showRipples','showTooltip','staticBackgroundStyle','staticBgSize','texMode','textColor','textSize','textStrokeColor','theme','viewPitch','viewPreset','viewYaw','regionText'];
+      const keys = ['backgroundStyle','compassStyle','decorSize','dynamicBgSize','edgeGlowSize','edgeGlowStyle','flyLineSize','flyLineStyle','hoverFocus','liftOnHover','markerLabelStyle','markerSize','markerStyle','pillarLabelColor','pillarLabelLight','pillarLabelStyle','pillarSize','pillarStyle','regionLabelStyle','rippleLabelStyle','rippleSize','rippleStyle','showFlyLines','showLegend','showMarkerLabels','showMarkers','showPillarLabels','showPillars','showRegionColors','showRegionLabels','showRippleLabels','showRipples','showTooltip','staticBackgroundStyle','staticBgSize','texMode','textColor','textSize','textStrokeColor','theme','viewPitch','viewPreset','viewYaw','regionText'];
       keys.forEach((k) => Object.defineProperty(obj, k, {
         enumerable: true,
         get: () => (k === 'regionText' ? this.regionTextState : this[k]),

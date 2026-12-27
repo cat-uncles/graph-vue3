@@ -480,6 +480,14 @@ const insideCurrentShapes = (x, z) => {
   }
   return false
 }
+// 点位所属板块名称（聚焦模式：只保留当前板块的光柱 / 标记 / 扩散点 / 飞线）
+const regionOwnerName = (x, z) => {
+  for (let si = 0; si < shapes.length; si++) {
+    const rings = shapes[si].rings
+    for (let ri = 0; ri < rings.length; ri++) if (pointInPolyXZ(x, z, rings[ri])) return shapes[si].name
+  }
+  return ''
+}
 const parseLngLat = (p) => {
   if (Array.isArray(p)) return [Number(p[0]), Number(p[1])]
   const o = p || {}
@@ -514,6 +522,8 @@ const rebuildPois = (redraw = false) => {
     }
   })
   allPois = shapes.length ? mappedPois.filter((m) => insideCurrentShapes(m.x, m.z)) : mappedPois
+  // 记录每个标记 / 扩散点所属的板块名称（聚焦模式下用于只保留当前板块的标记）
+  allPois.forEach((m) => { m.ownerName = regionOwnerName(m.x, m.z) })
   const hidden = cfg.hiddenGroups || []
   poiData = allPois.filter((m) => !isHiddenByGroup(m, hidden))
   if (redraw && ctx) { poiTimelineBase = performance.now(); drawFrame(performance.now(), true) }
@@ -546,6 +556,8 @@ const rebuildFlyLines = (redraw = false, resetAnim = true) => {
     }
   })
   allFlyLines = shapes.length ? mappedLines.filter((l) => insideCurrentShapes(l.x1, l.z1) && insideCurrentShapes(l.x2, l.z2)) : mappedLines
+  // 记录飞线两端所属板块名称（聚焦模式下保留与当前板块相关的飞线）
+  allFlyLines.forEach((l) => { l.ownerA = regionOwnerName(l.x1, l.z1); l.ownerB = regionOwnerName(l.x2, l.z2) })
   const hidden = cfg.hiddenGroups || []
   allFlyLines = allFlyLines.filter((l) => !isHiddenByGroup(l, hidden))
   if (redraw && ctx) { if (resetAnim) flyTimelineBase = performance.now(); drawFrame(performance.now(), true) }
@@ -662,7 +674,7 @@ const buildAll = async () => {
     const bb = ringBbox.reduce((acc, b) => [Math.min(acc[0], b[0]), Math.min(acc[1], b[1]), Math.max(acc[2], b[2]), Math.max(acc[3], b[3])], [Infinity, Infinity, -Infinity, -Infinity])
     // 地图名称居中于板块视觉中心（不用行政中心点）
     const [lx, lz] = shapeVisualCenter(rings, ringBbox)
-    shapes.push({ name: formatRegionName(rawName), rawName, adcode, level: f.properties?.level || '', rings, extFlags, areaSign, ringBbox, bbox: bb, cx, cz, lx, lz, idx, lift: 0 })
+    shapes.push({ name: formatRegionName(rawName), rawName, adcode, level: f.properties?.level || '', rings, extFlags, areaSign, ringBbox, bbox: bb, cx, cz, lx, lz, idx, lift: 0, focus: 0 })
   })
   // 相邻板块边界即使折点不完全一致（简化程度不同），也通过「外法线偏移采样点落入邻块」判定为内部接缝
   const hitOtherShape = (mx, mz, self) => {
@@ -1703,16 +1715,22 @@ const drawFrame = (t, immediate = false) => {
   const hoverTop = mixRgb(baseTop, '#ffffff', 0.22)
   const wallShades = wallShadeCache || (wallShadeCache = Array.from({ length: 8 }, (_, lv) => mixRgb(pal.c9, pal.c8, Math.min(1, ((lv + 0.5) / 8) * 0.78))))
   shapes.forEach((sh) => {
-    const target = cfg.liftOnHover && hoverName.value === sh.name ? 1 : 0
+    const hovered = hoverName.value === sh.name
+    const target = cfg.liftOnHover && hovered ? 1 : 0
     // 浮起按原速度平滑上升；鼠标移开后更快复位
     const liftSpeed = target > sh.lift ? 0.24 : 0.82
     sh.lift += (target - sh.lift) * liftSpeed
     if (Math.abs(sh.lift - target) < 0.004) sh.lift = target
+    // 聚焦进度独立于「地图浮起」开关：关闭抬升时聚焦模式也能正常淡出其它板块
+    const fTarget = cfg.hoverFocus && hovered ? 1 : 0
+    const fSpeed = fTarget > sh.focus ? 0.24 : 0.82
+    sh.focus += (fTarget - sh.focus) * fSpeed
+    if (Math.abs(sh.focus - fTarget) < 0.004) sh.focus = fTarget
   })
-  // 聚焦模式：鼠标所在板块抬起时，其它板块淡出、其它板块光柱与标签隐藏
+  // 聚焦模式：只保留鼠标所在板块的内容，其它板块淡出、其它板块光柱 / 标记 / 扩散点 / 飞线 / 标签隐藏
   const focusName = cfg.hoverFocus ? hoverName.value : ''
   let focusK = 0
-  if (focusName) { const fs = shapes.find((x) => x.name === focusName); if (fs) focusK = fs.lift }
+  if (focusName) { const fs = shapes.find((x) => x.name === focusName); if (fs) focusK = fs.focus }
   const mapAlpha = (1 - 0.62 * focusK) * mapReveal
   const syw = Math.sin(yaw), cyw = Math.cos(yaw)
   const liftWalls = [], liftTops = []
@@ -2213,6 +2231,12 @@ const drawFrame = (t, immediate = false) => {
     const it = poiIntroOf(m)
     m._appear = it.k
     if (it.k <= 0) { m._r = 0; return }
+    // 聚焦模式：只保留当前板块的扩散点，其它板块随聚焦淡出隐藏
+    if (focusName && m.ownerName !== focusName) {
+      const focusOpP = Math.max(0, 1 - focusK)
+      if (focusOpP <= 0.02) { m._r = 0; return }
+      it.alpha *= focusOpP
+    }
     const rgbP = hexToRgb(m.color || pal.c6)
     const yGround = markerBaseY(m.x, m.z) + 0.05
     const base = proj(m.x, yGround, m.z)
@@ -2298,6 +2322,13 @@ const drawFrame = (t, immediate = false) => {
     const it = poiIntroOf(m)
     m._appear = it.k
     if (it.k <= 0) { m._w = 0; m._h = 0; m._r = 0; return }
+    // 聚焦模式：只保留当前板块的标记与标签，其它板块随聚焦淡出隐藏
+    if (focusName && m.ownerName !== focusName) {
+      const focusOpP = Math.max(0, 1 - focusK)
+      if (focusOpP <= 0.02) { m._appear = 0; m._w = 0; m._h = 0; m._r = 0; return }
+      it.alpha *= focusOpP
+      m._appear = it.k * focusOpP
+    }
     const yb = markerBaseY(m.x, m.z) + 0.06
     const p = proj(m.x, yb, m.z)
     const hov = hoverPoi === m
@@ -2698,6 +2729,9 @@ const drawFrame = (t, immediate = false) => {
   allFlyLines.forEach((ln, lineIdx) => {
     const fk = Math.max(0, Math.min(1, (flyElapsed - (FLY_START + lineIdx * FLY_STAGGER)) / FLY_DUR))
     if (fk <= 0) return
+    // 聚焦模式：只保留与当前板块相关的飞线，其它板块间的飞线淡出隐藏
+    const flyFocusOp = (focusName && ln.ownerA !== focusName && ln.ownerB !== focusName) ? Math.max(0, 1 - focusK) : 1
+    if (flyFocusOp <= 0.02) return
     const fe = 1 - Math.pow(1 - fk, 3)
     const rgbLine = hexToRgb(ln.color || pal.c5)
     const N = 44
@@ -2722,6 +2756,7 @@ const drawFrame = (t, immediate = false) => {
       return { x: pts[i0].x + (pts[i1].x - pts[i0].x) * u, y: pts[i0].y + (pts[i1].y - pts[i0].y) * u }
     }
     ctx.save()
+    ctx.globalAlpha = flyFocusOp
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
     // 底弧（按出场进度逐段画出）
@@ -2740,7 +2775,7 @@ const drawFrame = (t, immediate = false) => {
     }
     const speed = Math.max(0.03, ln.speed || 0.28)
     const lwBase = (ln.width || 2.2) * Math.max(0.8, Math.min(1.6, poiZk)) * flyScale
-    const styleAlpha = Math.min(1, fk * 1.6)
+    const styleAlpha = Math.min(1, fk * 1.6) * flyFocusOp
     if (style === 'dash') {
       // 样式 2 · 虚线：沿弧线流动的虚线段 + 箭头
       const dashCount = 10
@@ -2951,7 +2986,7 @@ const updateLabels = (force, elapsed = 0) => {
   // 聚焦模式：只保留当前板块的光柱标签，其它板块标签淡出隐藏
   const fName = cfg.hoverFocus ? hoverName.value : ''
   let fK = 0
-  if (fName) { const fs = shapes.find((x) => x.name === fName); if (fs) fK = fs.lift }
+  if (fName) { const fs = shapes.find((x) => x.name === fName); if (fs) fK = fs.focus != null ? fs.focus : fs.lift }
   labelEls.forEach((lb, i) => {
     const m = lb.m
     // 标签时间轴：光柱生长完毕后依次弹出（缩放 + 淡入）

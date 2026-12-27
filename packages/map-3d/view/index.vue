@@ -59,7 +59,7 @@ export default {
     hiddenGroups: { type: Array, default: () => [] },
     /** 是否显示地图加载 loading 遮罩（默认不显示） */
     showLoading: { type: Boolean, default: false },
-    /** 聚焦模式：鼠标移入某个板块时，其它板块降低透明度并隐藏其它板块的光柱与标签 */
+    /** 聚焦模式：鼠标移入某个板块时，只显示当前板块的光柱 / 标记 / 扩散点 / 飞线 / 标签，其它板块淡出并隐藏这些内容（独立于 liftOnHover） */
     hoverFocus: { type: Boolean, default: false },
     /** 是否显示柱状图（光柱及其标签；不影响标记 / 飞线） */
     showPillars: { type: Boolean, default: true },

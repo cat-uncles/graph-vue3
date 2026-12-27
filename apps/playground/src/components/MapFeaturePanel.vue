@@ -45,6 +45,7 @@
             <div class="md-prow">
               <button type="button" class="md-fbtn" :class="{ on: state.showTooltip }" :aria-pressed="state.showTooltip" @click="state.showTooltip = !state.showTooltip" title="显示 / 隐藏悬停提示框 tooltip">提示框</button>
               <button type="button" class="md-fbtn" :class="{ on: state.liftOnHover }" :aria-pressed="state.liftOnHover" @click="state.liftOnHover = !state.liftOnHover" title="悬停板块时是否抬升浮起">地图浮起</button>
+              <button type="button" class="md-fbtn" :class="{ on: state.hoverFocus }" :aria-pressed="state.hoverFocus" @click="state.hoverFocus = !state.hoverFocus" title="聚焦模式：悬停板块时只显示当前板块的柱状、散点等内容，其它板块淡出并隐藏">聚焦</button>
               <button type="button" class="md-fbtn" :class="{ on: state.showLegend }" :aria-pressed="state.showLegend" @click="state.showLegend = !state.showLegend" title="显示 / 隐藏右下角图例">图例</button>
             </div>
           </div>

@@ -72,7 +72,7 @@ export default {
 | rotateMode | Boolean | `false` | `true` 时左键拖动 = 旋转视角；默认左键平移（右键 / Shift 始终可旋转） |
 | hiddenGroups | Array | `[]` | 隐藏的分组 key：同时作用于光柱 `point.group`、标记点/扩散点 `marker.group`、轨迹飞线 `flyLine.group`（图例任意组数），兼容 `'national'` / `'provincial'` 双高分组 |
 | showLoading | Boolean | `false` | 是否显示地图加载 loading 遮罩 |
-| hoverFocus | Boolean | `false` | 聚焦模式：鼠标移入板块时其它板块淡出并隐藏其光柱与标签 |
+| hoverFocus | Boolean | `false` | 聚焦模式：鼠标移入板块时只显示当前板块的光柱 / 标记 / 扩散点 / 飞线 / 标签，其它板块淡出并隐藏这些内容（独立于 `liftOnHover`） |
 | showPillars | Boolean | `true` | 是否显示柱状图（光柱及其标签；不影响标记 / 飞线；切换不会重建地图） |
 | showText | Boolean | `true` | 地图文字总开关（关闭后所有文字隐藏） |
 | showRegionLabels | Boolean | `true` | 是否显示板块名称文字 |

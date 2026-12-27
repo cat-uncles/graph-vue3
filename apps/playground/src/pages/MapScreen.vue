@@ -298,6 +298,7 @@
             :ripple-label-style="rippleLabelStyle"
             :show-tooltip="showTooltip"
             :lift-on-hover="liftOnHover"
+            :hover-focus="hoverFocus"
             :show-background="showBackground"
             :show-hex="showHex"
             :show-compass="showCompass"
@@ -871,6 +872,7 @@ export default {
       showRippleLabels: false,
       showTooltip: true,
       liftOnHover: true,
+      hoverFocus: true,
       showBackground: true,
       showHex: true,
       showCompass: true,
@@ -1067,7 +1069,7 @@ export default {
         viewYaw: 'angleYaw',
       };
       const parent = this;
-      const keys = ['backgroundStyle','compassStyle','decorSize','dynamicBgSize','edgeGlowSize','edgeGlowStyle','flyLineSize','flyLineStyle','liftOnHover','markerLabelStyle','markerSize','markerStyle','pillarLabelColor','pillarLabelLight','pillarLabelStyle','pillarSize','pillarStyle','regionLabelStyle','rippleLabelStyle','rippleSize','rippleStyle','showFlyLines','showLegend','showMarkerLabels','showMarkers','showPillarLabels','showPillars','showRegionColors','showRegionLabels','showRippleLabels','showRipples','showTooltip','staticBackgroundStyle','staticBgSize','texMode','textColor','textSize','textStrokeColor','theme','viewPitch','viewPreset','viewYaw','regionText'];
+      const keys = ['backgroundStyle','compassStyle','decorSize','dynamicBgSize','edgeGlowSize','edgeGlowStyle','flyLineSize','flyLineStyle','hoverFocus','liftOnHover','markerLabelStyle','markerSize','markerStyle','pillarLabelColor','pillarLabelLight','pillarLabelStyle','pillarSize','pillarStyle','regionLabelStyle','rippleLabelStyle','rippleSize','rippleStyle','showFlyLines','showLegend','showMarkerLabels','showMarkers','showPillarLabels','showPillars','showRegionColors','showRegionLabels','showRippleLabels','showRipples','showTooltip','staticBackgroundStyle','staticBgSize','texMode','textColor','textSize','textStrokeColor','theme','viewPitch','viewPreset','viewYaw','regionText'];
       keys.forEach((k) => {
         const target = map[k] || k;
         Object.defineProperty(obj, k, {
