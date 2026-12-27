@@ -1,11 +1,11 @@
 <template>
-  <div class="ms-screen">
+  <div class="ms-screen" :style="{ '--ms-enter': currentEnterSeconds + 's' }">
     <div class="ms-bg-grid" aria-hidden="true" />
 
     <!-- 顶部标题栏：金色展翼 SVG 标题 + 可交互金色导航（点击切换高亮并触发大屏脉冲动画） -->
     <header class="ms-header">
       <div class="ms-head-left">
-        <span class="ms-weather"><i class="ms-weather-dot" />小雨 27℃</span>
+        <span class="ms-weather"><i class="ms-weather-dot" />{{ screenData.weather }}</span>
         <div class="ms-nav" role="tablist" aria-label="顶部导航">
           <button
             v-for="(n, i) in leftNav"
@@ -73,7 +73,7 @@
           <ellipse class="ms-gold-pulse" cx="539" cy="147" rx="42" ry="6" fill="url(#msGHub)" filter="url(#msFSoft)" />
           <ellipse cx="539" cy="147" rx="16" ry="2.4" fill="#eaffff" opacity=".95" />
         </svg>
-        <h1 class="ms-wing-title">广东省数据可视化平台</h1>
+        <h1 class="ms-wing-title">{{ screenTitle }}</h1>
       </div>
 
       <div class="ms-head-right">
@@ -91,6 +91,18 @@
           ><span>{{ n }}</span></button>
         </div>
         <span class="ms-date">{{ clockText }}</span>
+        <label class="ms-enter-ctl" title="首次加载（含刷新）入场总时长（秒）：各模块按此时长分层入场">
+          <span>首次</span>
+          <select :value="enterFirstSeconds" @change="onEnterSecondsChange('first', $event)">
+            <option v-for="s in enterSecondsOptions" :key="s" :value="s">{{ s }}s</option>
+          </select>
+        </label>
+        <label class="ms-enter-ctl" title="切换地图（含下钻 / 返回）入场总时长（秒）：各模块按此时长分层入场">
+          <span>切换</span>
+          <select :value="enterSwitchSeconds" @change="onEnterSecondsChange('switch', $event)">
+            <option v-for="s in enterSecondsOptions" :key="s" :value="s">{{ s }}s</option>
+          </select>
+        </label>
         <button type="button" class="ms-refresh-btn" title="刷新：重播地图与大屏入场动画（保留当前配置与角度）" @click="refreshScreen">↻ 刷新</button>
       </div>
     </header>
@@ -149,8 +161,8 @@
                   :stroke-dasharray="s.dash" :stroke-dashoffset="s.off" stroke-linecap="butt" />
               </g>
               <circle r="31" fill="rgba(5,25,48,.85)" stroke="rgba(90,220,255,.28)" stroke-width="1" />
-              <text x="0" y="-2" text-anchor="middle" class="ms-svg-big">36.51<tspan class="ms-svg-pct">%</tspan></text>
-              <text x="0" y="16" text-anchor="middle" class="ms-svg-cat">类型1</text>
+              <text x="0" y="-2" text-anchor="middle" class="ms-svg-big">{{ economyCenter.pct }}<tspan class="ms-svg-pct">%</tspan></text>
+              <text x="0" y="16" text-anchor="middle" class="ms-svg-cat">{{ economyCenter.label }}</text>
             </g>
             </g>
             <g transform="translate(172,32)">
@@ -248,7 +260,7 @@
             <div class="ms-kpi-text">
               <div class="ms-kpi-label"><b>2024年生产总值</b><span>GROSS DOMESTIC PRODUCT IN 2024</span></div>
             </div>
-            <div class="ms-kpi-num">31500<em>亿元</em></div>
+            <div class="ms-kpi-num">{{ screenData.gdp }}<em>亿元</em></div>
           </div>
           <div class="ms-kpi">
             <span class="ms-kpi-ico" aria-hidden="true">
@@ -264,7 +276,7 @@
             <div class="ms-kpi-text">
               <div class="ms-kpi-label"><b>2024年常驻人数</b><span>RESIDENT POPULATION IN 2024</span></div>
             </div>
-            <div class="ms-kpi-num">15000<em>万人</em></div>
+            <div class="ms-kpi-num">{{ screenData.population }}<em>万人</em></div>
           </div>
         </div>
 
@@ -751,6 +763,171 @@ const REGION_MAPS = [
   }
 ]
 
+// 大屏各模块数据（按地图区域切换：顶部文案 / KPI / 左右面板数据一起更新）
+const REGION_SCREEN_DATA = {
+  guangdong: {
+    weather: '小雨 27℃',
+    navLeft: ['经济概览', '湾区建设', '外贸经济'],
+    navRight: ['产业发展', '科技创新', '民生保障'],
+    gdp: 31500,
+    population: 15000,
+    commodity: [
+      { name: '农产品', value: 100 }, { name: '能源', value: 120 }, { name: '金属', value: 150 },
+      { name: '化工', value: 110 }, { name: '木材', value: 100 }
+    ],
+    economyDonut: [
+      { name: '先进制造', value: 400, pct: 36.51, color: '#5feaff' },
+      { name: '现代服务', value: 250, pct: 26, color: '#2f8cff' },
+      { name: '数字经济', value: 200, pct: 22, color: '#ffbf5a' },
+      { name: '海洋经济', value: 150, pct: 15.49, color: '#9b8cff' }
+    ],
+    economySeries: [520, 930, 440, 1180, 560, 880, 420, 960, 1200, 640, 980, 560],
+    districts: [
+      { name: '南山区', value: 8000 }, { name: '天河区', value: 7500 }, { name: '福田区', value: 6000 },
+      { name: '龙岗区', value: 5800 }, { name: '宝安区', value: 5000 }
+    ],
+    funds: [
+      { name: '获客资金', value: 100, pct: 100, color: 'linear-gradient(90deg, #1f7fd0, #6fefff)' },
+      { name: '医疗卫生', value: 80, pct: 80, color: 'linear-gradient(90deg, #1e9c7a, #5df0b6)' },
+      { name: '就业资金', value: 60, pct: 60, color: 'linear-gradient(90deg, #7a9cc4, #d9efff)' },
+      { name: '社区改造', value: 50, pct: 50, color: 'linear-gradient(90deg, #b47b2b, #ffd36a)' }
+    ],
+    consumeDonut: [
+      { name: '日常消费', value: 40, pct: 40, color: '#ffbf5a' },
+      { name: '教育文化', value: 25, pct: 25, color: '#2f8cff' },
+      { name: '医疗保健', value: 20, pct: 20, color: '#3ce7a6' },
+      { name: '住房支出', value: 15, pct: 15, color: '#5feaff' }
+    ],
+    power2022: [620, 1080, 560, 1180, 640, 1010, 500, 900, 1240, 620, 960, 560],
+    power2023: [860, 1250, 700, 1320, 760, 1120, 620, 1040, 1360, 740, 1080, 700],
+    quarters: [
+      { name: '一季度', a: 90, b: 120 }, { name: '二季度', a: 105, b: 132 },
+      { name: '三季度', a: 82, b: 108 }, { name: '四季度', a: 70, b: 96 }
+    ]
+  },
+  fujian: {
+    weather: '多云 25℃',
+    navLeft: ['经济概览', '海丝核心区', '闽台合作'],
+    navRight: ['产业发展', '生态建设', '民生保障'],
+    gdp: 54300,
+    population: 4183,
+    commodity: [
+      { name: '农产品', value: 95 }, { name: '能源', value: 108 }, { name: '金属', value: 120 },
+      { name: '化工', value: 132 }, { name: '木材', value: 100 }
+    ],
+    economyDonut: [
+      { name: '先进制造', value: 360, pct: 34.2, color: '#5feaff' },
+      { name: '现代服务', value: 240, pct: 22.8, color: '#2f8cff' },
+      { name: '数字经济', value: 230, pct: 21.8, color: '#ffbf5a' },
+      { name: '海洋经济', value: 220, pct: 21.2, color: '#9b8cff' }
+    ],
+    economySeries: [480, 860, 520, 1040, 600, 920, 460, 1020, 1120, 680, 940, 620],
+    districts: [
+      { name: '鼓楼区', value: 6800 }, { name: '思明区', value: 6400 }, { name: '晋安区', value: 5200 },
+      { name: '湖里区', value: 5000 }, { name: '仓山区', value: 4600 }
+    ],
+    funds: [
+      { name: '产业扶持', value: 100, pct: 100, color: 'linear-gradient(90deg, #1f7fd0, #6fefff)' },
+      { name: '医疗卫生', value: 85, pct: 85, color: 'linear-gradient(90deg, #1e9c7a, #5df0b6)' },
+      { name: '教育投入', value: 70, pct: 70, color: 'linear-gradient(90deg, #7a9cc4, #d9efff)' },
+      { name: '社区改造', value: 55, pct: 55, color: 'linear-gradient(90deg, #b47b2b, #ffd36a)' }
+    ],
+    consumeDonut: [
+      { name: '日常消费', value: 38, pct: 38, color: '#ffbf5a' },
+      { name: '教育文化', value: 24, pct: 24, color: '#2f8cff' },
+      { name: '医疗保健', value: 22, pct: 22, color: '#3ce7a6' },
+      { name: '住房支出', value: 16, pct: 16, color: '#5feaff' }
+    ],
+    power2022: [560, 980, 540, 1080, 600, 960, 480, 860, 1160, 600, 900, 540],
+    power2023: [800, 1180, 680, 1240, 720, 1060, 580, 980, 1280, 700, 1020, 660],
+    quarters: [
+      { name: '一季度', a: 86, b: 114 }, { name: '二季度', a: 100, b: 128 },
+      { name: '三季度', a: 80, b: 104 }, { name: '四季度', a: 68, b: 92 }
+    ]
+  },
+  hainan: {
+    weather: '晴 29℃',
+    navLeft: ['经济概览', '自贸港建设', '旅游消费'],
+    navRight: ['产业发展', '生态环保', '民生保障'],
+    gdp: 7935,
+    population: 1043,
+    commodity: [
+      { name: '农产品', value: 88 }, { name: '能源', value: 102 }, { name: '金属', value: 96 },
+      { name: '化工', value: 118 }, { name: '木材', value: 92 }
+    ],
+    economyDonut: [
+      { name: '旅游消费', value: 320, pct: 38.55, color: '#5feaff' },
+      { name: '现代服务', value: 210, pct: 25.3, color: '#2f8cff' },
+      { name: '热带农业', value: 160, pct: 19.28, color: '#ffbf5a' },
+      { name: '高新产业', value: 140, pct: 16.87, color: '#9b8cff' }
+    ],
+    economySeries: [320, 560, 380, 680, 420, 600, 360, 720, 780, 460, 640, 520],
+    districts: [
+      { name: '美兰区', value: 4200 }, { name: '龙华区', value: 3900 }, { name: '吉阳区', value: 3600 },
+      { name: '秀英区', value: 3200 }, { name: '海棠区', value: 2800 }
+    ],
+    funds: [
+      { name: '旅游推广', value: 100, pct: 100, color: 'linear-gradient(90deg, #1f7fd0, #6fefff)' },
+      { name: '医疗健康', value: 78, pct: 78, color: 'linear-gradient(90deg, #1e9c7a, #5df0b6)' },
+      { name: '生态保护', value: 66, pct: 66, color: 'linear-gradient(90deg, #7a9cc4, #d9efff)' },
+      { name: '社区改造', value: 50, pct: 50, color: 'linear-gradient(90deg, #b47b2b, #ffd36a)' }
+    ],
+    consumeDonut: [
+      { name: '日常消费', value: 42, pct: 42, color: '#ffbf5a' },
+      { name: '旅游休闲', value: 26, pct: 26, color: '#2f8cff' },
+      { name: '医疗保健', value: 18, pct: 18, color: '#3ce7a6' },
+      { name: '住房支出', value: 14, pct: 14, color: '#5feaff' }
+    ],
+    power2022: [380, 640, 420, 720, 460, 680, 400, 600, 760, 480, 620, 440],
+    power2023: [520, 780, 540, 860, 560, 760, 480, 700, 880, 560, 720, 520],
+    quarters: [
+      { name: '一季度', a: 72, b: 96 }, { name: '二季度', a: 86, b: 110 },
+      { name: '三季度', a: 74, b: 98 }, { name: '四季度', a: 66, b: 88 }
+    ]
+  },
+  wuhan: {
+    weather: '阴 22℃',
+    navLeft: ['经济概览', '光谷创新', '长江经济带'],
+    navRight: ['产业发展', '科教资源', '民生保障'],
+    gdp: 21106,
+    population: 1380,
+    commodity: [
+      { name: '农产品', value: 90 }, { name: '能源', value: 115 }, { name: '金属', value: 140 },
+      { name: '化工', value: 126 }, { name: '木材', value: 106 }
+    ],
+    economyDonut: [
+      { name: '光电子', value: 380, pct: 35.5, color: '#5feaff' },
+      { name: '汽车制造', value: 260, pct: 24.3, color: '#2f8cff' },
+      { name: '生物医药', value: 220, pct: 20.6, color: '#ffbf5a' },
+      { name: '现代服务', value: 210, pct: 19.6, color: '#9b8cff' }
+    ],
+    economySeries: [560, 1020, 600, 1240, 680, 1080, 540, 1120, 1280, 720, 1040, 640],
+    districts: [
+      { name: '武昌区', value: 7200 }, { name: '江汉区', value: 6900 }, { name: '江岸区', value: 6200 },
+      { name: '洪山区', value: 5800 }, { name: '汉阳区', value: 5200 }
+    ],
+    funds: [
+      { name: '科技创新', value: 100, pct: 100, color: 'linear-gradient(90deg, #1f7fd0, #6fefff)' },
+      { name: '医疗卫生', value: 82, pct: 82, color: 'linear-gradient(90deg, #1e9c7a, #5df0b6)' },
+      { name: '人才引进', value: 72, pct: 72, color: 'linear-gradient(90deg, #7a9cc4, #d9efff)' },
+      { name: '社区改造', value: 56, pct: 56, color: 'linear-gradient(90deg, #b47b2b, #ffd36a)' }
+    ],
+    consumeDonut: [
+      { name: '日常消费', value: 36, pct: 36, color: '#ffbf5a' },
+      { name: '教育文化', value: 28, pct: 28, color: '#2f8cff' },
+      { name: '医疗保健', value: 21, pct: 21, color: '#3ce7a6' },
+      { name: '住房支出', value: 15, pct: 15, color: '#5feaff' }
+    ],
+    power2022: [600, 1040, 560, 1160, 620, 980, 500, 900, 1200, 640, 920, 580],
+    power2023: [840, 1240, 700, 1300, 760, 1100, 620, 1020, 1340, 720, 1060, 680],
+    quarters: [
+      { name: '一季度', a: 94, b: 126 }, { name: '二季度', a: 110, b: 138 },
+      { name: '三季度', a: 88, b: 116 }, { name: '四季度', a: 76, b: 102 }
+    ]
+  }
+}
+const DEFAULT_SCREEN_DATA = REGION_SCREEN_DATA.guangdong
+
 // 追加福建 / 海南 / 武汉地区地名用字拼音
 Object.assign(REGION_PINYIN, {
   万: 'wan', 上: 'shang', 临: 'lin', 亚: 'ya', 亭: 'ting', 仓: 'cang', 仙: 'xian', 侯: 'hou',
@@ -926,8 +1103,6 @@ export default {
         const p = ANGLE_PRESETS.find((x) => x.key === key) || ANGLE_PRESETS.find((x) => x.key === 'tilt') || ANGLE_PRESETS[0];
         return cfg.yaw != null && Number.isFinite(Number(cfg.yaw)) ? Number(cfg.yaw) : p.yaw;
       })(),
-      leftNav: ['经济概览', '导航栏', '导航栏'],
-      rightNav: ['导航栏', '导航栏', '导航栏'],
       bottomTabs: ['广东', '福建', '海南', '武汉'],
       currentRegionKey: 'guangdong',
       loadedRegionData: [],
@@ -935,48 +1110,42 @@ export default {
       activeRight: 0,
       activeBottom: 0,
       navPulse: false,
+      /** 大屏入场总时长（秒），首次加载与切换地图分别控制；currentEnterSeconds 为当前生效值 */
+      enterFirstSeconds: 8,
+      enterSwitchSeconds: 3,
+      currentEnterSeconds: 8,
+      enterSecondsOptions: [0.5, 0.8, 1, 1.2, 1.5, 2, 3, 5, 8],
       clockText: '2024-07-15 16:38:13',
       clockBase: null,
       clockTimer: null,
       pulseTimer: null,
       path: [{ adcode: '440000', name: '广东省' }],
-      monthLabels: ['2023/04', '2023/06', '2023/08', '2023/10', '2023/12', '2024/02'],
-      commodityBarsRaw: [
-        { name: '农产品', value: 100 }, { name: '能源', value: 120 }, { name: '金属', value: 150 },
-        { name: '化工', value: 110 }, { name: '木材', value: 100 }
-      ],
-      economyDonutRaw: [
-        { name: '类型1', value: 400, pct: 36.51, color: '#5feaff' },
-        { name: '类型2', value: 250, pct: 26, color: '#2f8cff' },
-        { name: '类型3', value: 200, pct: 22, color: '#ffbf5a' },
-        { name: '类型4', value: 150, pct: 15.49, color: '#9b8cff' }
-      ],
-      economySeries: [520, 930, 440, 1180, 560, 880, 420, 960, 1200, 640, 980, 560],
-      districtRaw: [
-        { name: '南山区', value: 8000 }, { name: '天河区', value: 7500 }, { name: '福田区', value: 6000 },
-        { name: '龙岗区', value: 5800 }, { name: '宝安区', value: 5000 }
-      ],
-      funds: [
-        { name: '获客资金', value: 100, pct: 100, color: 'linear-gradient(90deg, #1f7fd0, #6fefff)' },
-        { name: '医疗卫生', value: 80, pct: 80, color: 'linear-gradient(90deg, #1e9c7a, #5df0b6)' },
-        { name: '就业资金', value: 60, pct: 60, color: 'linear-gradient(90deg, #7a9cc4, #d9efff)' },
-        { name: '社区改造', value: 50, pct: 50, color: 'linear-gradient(90deg, #b47b2b, #ffd36a)' }
-      ],
-      consumeDonutRaw: [
-        { name: '类型1', value: 40, pct: 40, color: '#ffbf5a' },
-        { name: '类型2', value: 25, pct: 25, color: '#2f8cff' },
-        { name: '类型3', value: 20, pct: 20, color: '#3ce7a6' },
-        { name: '类型4', value: 15, pct: 15, color: '#5feaff' }
-      ],
-      power2022: [620, 1080, 560, 1180, 640, 1010, 500, 900, 1240, 620, 960, 560],
-      power2023: [860, 1250, 700, 1320, 760, 1120, 620, 1040, 1360, 740, 1080, 700],
-      quarterRaw: [
-        { name: '一季度', a: 90, b: 120 }, { name: '二季度', a: 105, b: 132 },
-        { name: '三季度', a: 82, b: 108 }, { name: '四季度', a: 70, b: 96 }
-      ]
+      monthLabels: ['2023/04', '2023/06', '2023/08', '2023/10', '2023/12', '2024/02']
     };
   },
   computed: {
+    /** 当前地图区域对应的大屏数据（顶部文案 / KPI / 左右面板） */
+    screenData() {
+      return REGION_SCREEN_DATA[this.currentRegionKey] || DEFAULT_SCREEN_DATA;
+    },
+    screenTitle() {
+      return `${this.currentRegion.name}数据可视化平台`;
+    },
+    leftNav() { return this.screenData.navLeft; },
+    rightNav() { return this.screenData.navRight; },
+    commodityBarsRaw() { return this.screenData.commodity; },
+    economyDonutRaw() { return this.screenData.economyDonut; },
+    economyCenter() {
+      const first = this.screenData.economyDonut[0] || { pct: 0, name: '' };
+      return { pct: first.pct, label: first.name };
+    },
+    economySeries() { return this.screenData.economySeries; },
+    districtRaw() { return this.screenData.districts; },
+    funds() { return this.screenData.funds; },
+    consumeDonutRaw() { return this.screenData.consumeDonut; },
+    power2022() { return this.screenData.power2022; },
+    power2023() { return this.screenData.power2023; },
+    quarterRaw() { return this.screenData.quarters; },
     commodityBars() {
       const max = 150
       const x0 = 62, dx = 51, bottom = 115, top = 26
@@ -1235,18 +1404,23 @@ export default {
         return
       }
       this.currentRegionKey = REGION_MAPS[idx].key
-      this.loadedRegionData = []
+      // 不清空 loadedRegionData：新地图数据到达前保留旧地图配色，避免切换瞬间旧地图褪色闪一下
       this.path = [{ adcode: REGION_MAPS[idx].adcode, name: REGION_MAPS[idx].name }]
       // 切换地图后区域文字恢复为新区域名 + 自动英文（保留其它样式配置）
       this.regionTextState = { ...this.regionTextState, text: '', subText: null }
-      this.triggerPulse()
+      // 切换地图时整套大屏模块（左右面板 / 导航栏 / KPI / 底部标签 / 区域文字）随地图一起快速入场
+      this.replaySwitchEntrance()
     },
     onPathUpdate(next) {
-      if (Array.isArray(next) && next.length) this.path = next
+      if (Array.isArray(next) && next.length) {
+        this.path = next
+        this.replaySwitchEntrance()
+      }
     },
     goBack() {
       if (!Array.isArray(this.path) || this.path.length <= 1) return
       this.path = this.path.slice(0, -1)
+      this.replaySwitchEntrance()
     },
     applyAngle() {
       const ref = this.$refs.mapRef
@@ -1268,18 +1442,38 @@ export default {
       this.anglePreset = 'custom'
       this.applyAngle()
     },
-    refreshScreen() {
-      const root = this.$el
-      if (root && root.querySelectorAll) {
+    /** 重播大屏各模块（左右面板 / 导航栏 / KPI / 底部标签 / 区域文字等）的分层入场动画（约 1.2s 完成） */
+    replayEntrance() {
+      this.$nextTick(() => {
+        const root = this.$el
+        if (!root || !root.querySelectorAll) return
         const els = root.querySelectorAll('.ms-header, .ms-kpis, .ms-map-stage, .ms-panel, .ms-bottom-tabs, .ms-wing-title, .ms-nav-btn, .ms-head-left, .ms-head-right, .ms-weather, .ms-date, .ms-chart, .ms-bar-grow, .ms-stem-grow, .ms-line-draw, .ms-donut-in, .ms-fund-bar em, .ms-region-text')
         els.forEach((el) => {
           el.style.animation = 'none'
           void el.offsetWidth
           el.style.animation = ''
         })
-      }
+      })
+    },
+    /** 切换地图（下钻 / 返回 / 切换区域）入场：使用「切换」时长 */
+    replaySwitchEntrance() {
+      this.currentEnterSeconds = this.enterSwitchSeconds
+      this.replayEntrance()
+    },
+    refreshScreen() {
+      this.currentEnterSeconds = this.enterFirstSeconds
+      this.replayEntrance()
       if (this.$refs.mapRef && this.$refs.mapRef.refresh) this.$refs.mapRef.refresh()
       else this.applyAngle()
+    },
+    onEnterSecondsChange(kind, e) {
+      const v = Number(e.target.value)
+      if (!Number.isFinite(v) || v <= 0) return
+      if (kind === 'first') this.enterFirstSeconds = v
+      else this.enterSwitchSeconds = v
+      this.currentEnterSeconds = v
+      // 立即按新时长重播一遍当前模式的入场动画，方便预览
+      this.replayEntrance()
     },
     toggleAuxText() {
       const cur = this.regionTextCfg.auxText
@@ -1708,21 +1902,10 @@ export default {
 .ms-panel .ms-chart { animation: msChartIn .8s ease both; }
 @keyframes msChartIn { 0% { opacity: 0; transform: translateY(6px) scale(.98); } 100% { opacity: 1; transform: none; } }
 
-/* 导航点击后整套大屏面板脉冲过渡 */
-.ms-pulse .ms-panel { animation: msPanelPulse .6s ease both; }
-.ms-pulse .ms-panel:nth-child(1) { animation-delay: 0ms; }
-.ms-pulse .ms-panel:nth-child(2) { animation-delay: 50ms; }
-.ms-pulse .ms-panel:nth-child(3) { animation-delay: 100ms; }
-.ms-pulse .ms-panel:nth-child(4) { animation-delay: 150ms; }
-.ms-pulse .ms-kpis { animation: msKpiPulse .55s ease both; }
-.ms-pulse .ms-map-stage { animation: msMapPulse .6s ease both; }
-@keyframes msPanelPulse {
-  0% { filter: brightness(1); }
-  35% { filter: brightness(1.28); border-color: rgba(125, 236, 255, .78); box-shadow: inset 0 0 42px rgba(70, 200, 255, .42), 0 0 22px rgba(60, 190, 255, .35); }
-  100% { filter: brightness(1); }
-}
-@keyframes msKpiPulse { 0% { opacity: .55; transform: translateY(-3px); } 100% { opacity: 1; transform: none; } }
-@keyframes msMapPulse { 0% { opacity: .72; filter: brightness(1.25); } 100% { opacity: 1; filter: brightness(1); } }
+/* 导航点击后整套大屏面板高亮反馈：用 filter 过渡实现，不切换 animation-name
+   （切换 animation-name 会让面板入场动画按原 delay 重播，面板会空白好几秒、地图也会闪两次） */
+.ms-col .ms-panel, .ms-kpis { transition: filter .28s ease; }
+.ms-pulse .ms-panel, .ms-pulse .ms-kpis { filter: brightness(1.24); }
 
 /* 底部标签交互动画 */
 .ms-tab { position: relative; overflow: hidden; transition: all .2s ease; }
@@ -1875,32 +2058,32 @@ export default {
 /* ================= 大屏分层入场动画 =================
    顺序：地图模块出现 → 导航栏从上滑入（内部文字 / 按钮淡入）→ 两侧模块左右交替滑入（图表同步入场） */
 /* 1) 地图模块先出现 */
-.ms-kpis { animation: msKpiEnter .6s cubic-bezier(.2,.8,.2,1) 7.30s backwards; }
-.ms-map-stage { animation: msMapEnter .85s cubic-bezier(.2,.8,.2,1) backwards; }
+.ms-kpis { animation: msKpiEnter calc(var(--ms-enter, 1.2s) * .3) cubic-bezier(.2,.8,.2,1) calc(var(--ms-enter, 1.2s) * .37) backwards; }
+.ms-map-stage { animation: msMapEnter calc(var(--ms-enter, 1.2s) * .3) cubic-bezier(.2,.8,.2,1) backwards; }
 @keyframes msKpiEnter { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: none; } }
 @keyframes msMapEnter { from { opacity: 0; transform: scale(.965); filter: brightness(.65); } to { opacity: 1; transform: none; filter: brightness(1); } }
 
 /* 2) 导航栏从上向下滑入，内部元素再淡入 */
-.ms-screen .ms-header { animation: msHeaderDown .68s cubic-bezier(.2,.8,.2,1) 3.90s backwards; }
+.ms-screen .ms-header { animation: msHeaderDown calc(var(--ms-enter, 1.2s) * .32) cubic-bezier(.2,.8,.2,1) calc(var(--ms-enter, 1.2s) * .09) backwards; }
 @keyframes msHeaderDown { from { opacity: 0; transform: translateY(-100%); } to { opacity: 1; transform: translateY(0); } }
-.ms-screen .ms-head-left { animation: msFadeIn .5s ease 4.33s backwards; }
-.ms-screen .ms-head-right { animation: msFadeIn .5s ease 4.39s backwards; }
-.ms-screen .ms-weather { animation: msFadeIn .45s ease 4.43s backwards; }
-.ms-screen .ms-date { animation: msFadeIn .45s ease 4.73s backwards; }
-.ms-screen .ms-head-left .ms-nav-btn:nth-child(1) { animation: msNavDrop .46s cubic-bezier(.2,.8,.2,1) 4.43s backwards; }
-.ms-screen .ms-head-left .ms-nav-btn:nth-child(2) { animation: msNavDrop .46s cubic-bezier(.2,.8,.2,1) 4.53s backwards; }
-.ms-screen .ms-head-left .ms-nav-btn:nth-child(3) { animation: msNavDrop .46s cubic-bezier(.2,.8,.2,1) 4.63s backwards; }
-.ms-screen .ms-head-right .ms-nav-btn:nth-child(1) { animation: msNavDrop .46s cubic-bezier(.2,.8,.2,1) 4.49s backwards; }
-.ms-screen .ms-head-right .ms-nav-btn:nth-child(2) { animation: msNavDrop .46s cubic-bezier(.2,.8,.2,1) 4.59s backwards; }
-.ms-screen .ms-head-right .ms-nav-btn:nth-child(3) { animation: msNavDrop .46s cubic-bezier(.2,.8,.2,1) 4.69s backwards; }
-.ms-wing-title { animation: msWingTitleShine 2.8s linear infinite, msTitleBreath 3.8s ease-in-out infinite, msTitleFade .62s ease 4.37s backwards; }
+.ms-screen .ms-head-left { animation: msFadeIn calc(var(--ms-enter, 1.2s) * .25) ease calc(var(--ms-enter, 1.2s) * .16) backwards; }
+.ms-screen .ms-head-right { animation: msFadeIn calc(var(--ms-enter, 1.2s) * .25) ease calc(var(--ms-enter, 1.2s) * .17) backwards; }
+.ms-screen .ms-weather { animation: msFadeIn calc(var(--ms-enter, 1.2s) * .21) ease calc(var(--ms-enter, 1.2s) * .2) backwards; }
+.ms-screen .ms-date { animation: msFadeIn calc(var(--ms-enter, 1.2s) * .21) ease calc(var(--ms-enter, 1.2s) * .23) backwards; }
+.ms-screen .ms-head-left .ms-nav-btn:nth-child(1) { animation: msNavDrop calc(var(--ms-enter, 1.2s) * .24) cubic-bezier(.2,.8,.2,1) calc(var(--ms-enter, 1.2s) * .2) backwards; }
+.ms-screen .ms-head-left .ms-nav-btn:nth-child(2) { animation: msNavDrop calc(var(--ms-enter, 1.2s) * .24) cubic-bezier(.2,.8,.2,1) calc(var(--ms-enter, 1.2s) * .23) backwards; }
+.ms-screen .ms-head-left .ms-nav-btn:nth-child(3) { animation: msNavDrop calc(var(--ms-enter, 1.2s) * .24) cubic-bezier(.2,.8,.2,1) calc(var(--ms-enter, 1.2s) * .27) backwards; }
+.ms-screen .ms-head-right .ms-nav-btn:nth-child(1) { animation: msNavDrop calc(var(--ms-enter, 1.2s) * .24) cubic-bezier(.2,.8,.2,1) calc(var(--ms-enter, 1.2s) * .21) backwards; }
+.ms-screen .ms-head-right .ms-nav-btn:nth-child(2) { animation: msNavDrop calc(var(--ms-enter, 1.2s) * .24) cubic-bezier(.2,.8,.2,1) calc(var(--ms-enter, 1.2s) * .25) backwards; }
+.ms-screen .ms-head-right .ms-nav-btn:nth-child(3) { animation: msNavDrop calc(var(--ms-enter, 1.2s) * .24) cubic-bezier(.2,.8,.2,1) calc(var(--ms-enter, 1.2s) * .28) backwards; }
+.ms-wing-title { animation: msWingTitleShine 2.8s linear infinite, msTitleBreath 3.8s ease-in-out infinite, msTitleFade calc(var(--ms-enter, 1.2s) * .28) ease calc(var(--ms-enter, 1.2s) * .14) backwards; }
 @keyframes msFadeIn { from { opacity: 0; } to { opacity: 1; } }
 @keyframes msNavDrop { from { opacity: 0; transform: translateY(-10px) scale(.92); } to { opacity: 1; transform: none; } }
 @keyframes msTitleFade { from { opacity: 0; } to { opacity: 1; } }
 
 /* 3) 两侧模块按「左一 → 右一 → 左二 → 右二…」交替滑入 */
-.ms-col-left .ms-panel { opacity: 1; animation: msSlideInLeft .62s cubic-bezier(.2,.8,.2,1) backwards; }
-.ms-col-right .ms-panel { opacity: 1; animation: msSlideInRight .62s cubic-bezier(.2,.8,.2,1) backwards; }
+.ms-col-left .ms-panel { opacity: 1; animation: msSlideInLeft calc(var(--ms-enter, 1.2s) * .3) cubic-bezier(.2,.8,.2,1) backwards; }
+.ms-col-right .ms-panel { opacity: 1; animation: msSlideInRight calc(var(--ms-enter, 1.2s) * .3) cubic-bezier(.2,.8,.2,1) backwards; }
 @keyframes msSlideInLeft {
   0% { opacity: 0; transform: translateX(-95px) rotateY(15deg) skewY(-0.6deg); }
   100% { opacity: 1; transform: translateX(0) rotateY(7.5deg) skewY(-0.6deg); }
@@ -1909,50 +2092,48 @@ export default {
   0% { opacity: 0; transform: translateX(95px) rotateY(-15deg) skewY(0.6deg); }
   100% { opacity: 1; transform: translateX(0) rotateY(-7.5deg) skewY(0.6deg); }
 }
-.ms-col-left .ms-panel:nth-child(1) { animation-delay: 4.63s; --chart-delay: 4.93s; }
-.ms-col-right .ms-panel:nth-child(1) { animation-delay: 4.83s; --chart-delay: 5.13s; }
-.ms-col-left .ms-panel:nth-child(2) { animation-delay: 5.03s; --chart-delay: 5.33s; }
-.ms-col-right .ms-panel:nth-child(2) { animation-delay: 5.23s; --chart-delay: 5.53s; }
-.ms-col-left .ms-panel:nth-child(3) { animation-delay: 5.43s; --chart-delay: 5.73s; }
-.ms-col-right .ms-panel:nth-child(3) { animation-delay: 5.63s; --chart-delay: 5.93s; }
-.ms-col-left .ms-panel:nth-child(4) { animation-delay: 5.83s; --chart-delay: 6.13s; }
-.ms-col-right .ms-panel:nth-child(4) { animation-delay: 6.03s; --chart-delay: 6.33s; }
+.ms-col-left .ms-panel:nth-child(1) { animation-delay: calc(var(--ms-enter, 1.2s) * .16); --chart-delay: calc(var(--ms-enter, 1.2s) * .24); }
+.ms-col-right .ms-panel:nth-child(1) { animation-delay: calc(var(--ms-enter, 1.2s) * .2); --chart-delay: calc(var(--ms-enter, 1.2s) * .28); }
+.ms-col-left .ms-panel:nth-child(2) { animation-delay: calc(var(--ms-enter, 1.2s) * .24); --chart-delay: calc(var(--ms-enter, 1.2s) * .32); }
+.ms-col-right .ms-panel:nth-child(2) { animation-delay: calc(var(--ms-enter, 1.2s) * .28); --chart-delay: calc(var(--ms-enter, 1.2s) * .36); }
+.ms-col-left .ms-panel:nth-child(3) { animation-delay: calc(var(--ms-enter, 1.2s) * .32); --chart-delay: calc(var(--ms-enter, 1.2s) * .40); }
+.ms-col-right .ms-panel:nth-child(3) { animation-delay: calc(var(--ms-enter, 1.2s) * .37); --chart-delay: calc(var(--ms-enter, 1.2s) * .45); }
+.ms-col-left .ms-panel:nth-child(4) { animation-delay: calc(var(--ms-enter, 1.2s) * .41); --chart-delay: calc(var(--ms-enter, 1.2s) * .49); }
+.ms-col-right .ms-panel:nth-child(4) { animation-delay: calc(var(--ms-enter, 1.2s) * .45); --chart-delay: calc(var(--ms-enter, 1.2s) * .53); }
 
 /* 4) 图表入场动画 */
-.ms-panel .ms-chart { animation: msChartFade .55s ease var(--chart-delay, .2s) backwards; }
+.ms-panel .ms-chart { animation: msChartFade calc(var(--ms-enter, 1.2s) * .24) ease var(--chart-delay, .2s) backwards; }
 @keyframes msChartFade { from { opacity: 0; } to { opacity: 1; } }
 .ms-panel .ms-bar-grow {
   transform-box: fill-box; transform-origin: bottom center;
-  animation: msBarGrow .75s cubic-bezier(.2,.8,.2,1) calc(var(--chart-delay, .2s) + .12s) backwards;
+  animation: msBarGrow calc(var(--ms-enter, 1.2s) * .3) cubic-bezier(.2,.8,.2,1) calc(var(--chart-delay, .2s) + var(--ms-enter, 1.2s) * .04) backwards;
 }
 @keyframes msBarGrow { from { transform: scaleY(0); opacity: .2; } to { transform: scaleY(1); opacity: 1; } }
 .ms-panel .ms-stem-grow {
   transform-box: fill-box; transform-origin: bottom center;
-  animation: msStemGrow .8s cubic-bezier(.2,.8,.2,1) calc(var(--chart-delay, .2s) + .1s) backwards;
+  animation: msStemGrow calc(var(--ms-enter, 1.2s) * .32) cubic-bezier(.2,.8,.2,1) calc(var(--chart-delay, .2s) + var(--ms-enter, 1.2s) * .04) backwards;
 }
 @keyframes msStemGrow { from { transform: scaleY(0); opacity: 0; } to { transform: scaleY(1); opacity: 1; } }
-.ms-panel .ms-line-draw { animation: msLineDraw 1.15s ease calc(var(--chart-delay, .2s) + .15s) backwards; }
+.ms-panel .ms-line-draw { animation: msLineDraw calc(var(--ms-enter, 1.2s) * .42) ease calc(var(--chart-delay, .2s) + var(--ms-enter, 1.2s) * .06) backwards; }
 @keyframes msLineDraw {
   0% { stroke-dasharray: 1200; stroke-dashoffset: 1200; opacity: .25; }
   100% { stroke-dasharray: 1200; stroke-dashoffset: 0; opacity: 1; }
 }
 .ms-panel .ms-donut-in {
   transform-box: fill-box; transform-origin: center;
-  animation: msDonutIn .85s cubic-bezier(.2,.8,.2,1) calc(var(--chart-delay, .2s) + .12s) backwards;
+  animation: msDonutIn calc(var(--ms-enter, 1.2s) * .36) cubic-bezier(.2,.8,.2,1) calc(var(--chart-delay, .2s) + var(--ms-enter, 1.2s) * .04) backwards;
 }
 @keyframes msDonutIn { from { opacity: 0; transform: scale(.76) rotate(-24deg); } to { opacity: 1; transform: scale(1) rotate(0deg); } }
 .ms-panel .ms-fund-bar em {
   transform-origin: left center !important;
-  animation: msFundGrow .85s cubic-bezier(.2,.8,.2,1) calc(var(--chart-delay, .2s) + .18s) backwards;
+  animation: msFundGrow calc(var(--ms-enter, 1.2s) * .36) cubic-bezier(.2,.8,.2,1) calc(var(--chart-delay, .2s) + var(--ms-enter, 1.2s) * .06) backwards;
 }
 @keyframes msFundGrow { from { transform: scaleX(0); opacity: .3; } to { transform: scaleX(1); opacity: 1; } }
 
 /* 5) 底部标签最后淡入 */
-.ms-bottom-tabs { animation: msFadeIn .55s ease 6.65s backwards; }
+.ms-bottom-tabs { animation: msFadeIn calc(var(--ms-enter, 1.2s) * .26) ease calc(var(--ms-enter, 1.2s) * .34) backwards; }
 
-/* 导航点击后的脉冲效果优先级高于入场动画 */
-.ms-screen .ms-pulse .ms-col .ms-panel { animation: msPanelPulse .6s ease both; }
-.ms-screen .ms-pulse .ms-map-stage { animation: msMapPulse .6s ease both; }
+/* 导航点击后的高亮反馈（filter 过渡，见上） */
 @media (prefers-reduced-motion: reduce) {
   .ms-screen *, .ms-screen *::before, .ms-screen *::after { animation-duration: .01ms !important; animation-delay: 0s !important; }
 }
@@ -1971,7 +2152,7 @@ export default {
   display: flex; flex-direction: column; align-items: center; gap: 2px;
   pointer-events: none; text-align: center; line-height: 1.12;
   text-shadow: 0 2px 14px rgba(4, 20, 42, .95), 0 0 18px rgba(65, 190, 255, .45);
-  animation: msRegionTextIn .7s cubic-bezier(.2,.8,.2,1) 1.0s backwards;
+  animation: msRegionTextIn calc(var(--ms-enter, 1.2s) * .27) cubic-bezier(.2,.8,.2,1) calc(var(--ms-enter, 1.2s) * .09) backwards;
 }
 .ms-region-text b {
   font-size: var(--rt-size, 30px); font-weight: 800; letter-spacing: var(--rt-ls, 6px); text-indent: var(--rt-ls, 6px);
@@ -2151,6 +2332,20 @@ export default {
   box-shadow: inset 0 0 10px rgba(52, 166, 255, .15);
   transition: all .18s ease;
 }
+/* 导航栏：入场总时长选择（控制大屏各模块分层入场总秒数） */
+.ms-enter-ctl {
+  display: inline-flex; align-items: center; gap: 5px; flex: none;
+  height: 26px; padding: 0 4px 0 10px; border-radius: 999px;
+  border: 1px solid rgba(82, 178, 255, .55);
+  background: linear-gradient(180deg, rgba(20, 82, 142, .68), rgba(9, 42, 82, .64));
+  color: #bfe9ff; font-size: 11.5px; font-weight: 700; letter-spacing: .8px;
+  box-shadow: inset 0 0 10px rgba(52, 166, 255, .15);
+}
+.ms-enter-ctl select {
+  height: 20px; padding: 0 4px; border: none; outline: none; cursor: pointer; border-radius: 999px;
+  background: rgba(4, 24, 48, .72); color: #d9f6ff; font: inherit; font-size: 11.5px; letter-spacing: .4px;
+}
+.ms-enter-ctl select option { background: #0a2540; color: #d9f6ff; }
 .ms-refresh-btn:hover { color: #f2fdff; border-color: rgba(120, 236, 255, .95); box-shadow: 0 0 12px rgba(70, 200, 255, .48); transform: translateY(-1px); }
 .ms-refresh-btn:active { transform: translateY(0) scale(.96); }
 
@@ -2228,7 +2423,7 @@ export default {
   left: var(--rt-x, 50%); top: var(--rt-y, calc(100% - 24px)); bottom: auto;
   transform: translate(var(--rt-tx, -50%), var(--rt-ty, -100%));
   align-items: var(--rt-align, center); text-align: var(--rt-text-align, center);
-  animation: msRegionTextPosIn .7s cubic-bezier(.2,.8,.2,1) 1.0s backwards;
+  animation: msRegionTextPosIn calc(var(--ms-enter, 1.2s) * .27) cubic-bezier(.2,.8,.2,1) calc(var(--ms-enter, 1.2s) * .09) backwards;
 }
 @keyframes msRegionTextPosIn {
   from { opacity: 0; transform: translate(var(--rt-tx, -50%), var(--rt-ty, -100%)) translateY(10px); }
@@ -2236,7 +2431,10 @@ export default {
 }
 
 
-.ms-screen .ms-region-text { width: max-content; max-width: calc(100% - 48px); white-space: nowrap; }
+/* 右上 / 右下等位置：禁止收缩换行成竖排，保持水平排版 */
+.ms-screen .ms-region-text {
+  width: max-content; max-width: calc(100% - 48px); white-space: nowrap;
+}
 .ms-screen .ms-region-text > * { white-space: nowrap; }
 
 </style>

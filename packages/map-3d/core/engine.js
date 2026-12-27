@@ -212,6 +212,8 @@ let wallShadeCache = null
 let shapes = [], markersData = [], labelEls = [], particles = []
 let outlineRings = [], outlineSign = [], outlineRadius = 62
 let timelineBase = 0
+// 切换地图 / 仅数据刷新时地图本体立即呈现（不从 0 淡入），避免旧地图 → 空白 → 新地图淡入的闪动
+let mapRevealInstant = false
 let buildSeq = 0
 let builtGeoKey = ''
 let curMapAdcode = ''
@@ -596,6 +598,7 @@ const buildAll = async () => {
   const cur = cfg.path[cfg.path.length - 1] || {}
   const geoKey = String(cur.adcode || '')
   const regeo = !builtGeoKey || geoKey !== builtGeoKey
+  const hadPrevGeo = !!builtGeoKey
   const seq = ++buildSeq
   // loading 状态仅在 showLoading=true 时由遮罩展示（默认不显示，旧地图保留到新地图加载完成）
   setLoading(true)
@@ -772,24 +775,26 @@ const buildAll = async () => {
   buildMarkerLayer(true)
   const now = performance.now()
   if (regeo) {
-    // 首次进入 / 下钻切换地图：重置视角；仅「切换地图」（下钻 / 返回）时播放缩放过渡，首次打开直接呈现不闪
-    const hadPrev = !!builtGeoKey
+    // 首次进入 / 下钻切换地图：重置视角；仅「切换地图」（下钻 / 返回 / 切换区域）时带一点平滑缩放过渡，首次打开直接呈现不闪
     yaw = Number(cfg.defaultYaw) || 0
     pitch = Math.max(0.22, Math.min(1.42, Number(cfg.defaultPitch) || 0.92))
     zoom = 1; zoomPercent = 100
     particles = Array.from({ length: 26 }, () => ({ x: Math.random(), y: Math.random(), r: Math.random() * 1.2 + 0.4, ph: Math.random() * 6.28 }))
     fitView()
     transStart = now
-    enTrans = hadPrev
-    projK = hadPrev ? 0.86 : 1
+    enTrans = hadPrevGeo
+    projK = hadPrevGeo ? 0.86 : 1
     if (labelLayerRef.value) { labelLayerRef.value.style.opacity = '1'; labelLayerRef.value.style.transformOrigin = '50% 55%' }
     builtGeoKey = geoKey
     emit('zoom-change', zoomPercent)
   }
-  // 仅院校数据刷新（如打开页面时数据稍后到达）：地图不重新出场，只让光柱与标签依次现身，避免闪两次
-  timelineBase = now
-  poiTimelineBase = now
-  flyTimelineBase = now
+  // 时间轴（首次加载 / 切换地图 / 数据刷新统一走快速入场）：
+  // 地图本体 / 背景 / 地块文字立即呈现（切换地图带一点缩放过渡），跳过「地图 → 静态背景 → 环形样式」前奏，
+  // 时间轴前移 AFTER_RING，光柱 / 标签 / 飞线紧接着依次出场（约 1s 内完成）
+  mapRevealInstant = true
+  timelineBase = now - AFTER_RING
+  poiTimelineBase = now - AFTER_RING
+  flyTimelineBase = now - AFTER_RING
   markersData.forEach((m) => { m._grow = 0 })
   if (rootRef.value) rootRef.value.dataset.schools = String(cfg.points.length)
 }
@@ -919,7 +924,7 @@ const drawFrame = (t, immediate = false) => {
   syncRot()
   // 交互动画时间轴：地图先出现（放大淡入）→ 光柱依次生长 → 标签弹出
   const tl = t - timelineBase
-  const mapReveal = Math.max(0, Math.min(1, tl / MAP_T))
+  const mapReveal = mapRevealInstant ? 1 : Math.max(0, Math.min(1, tl / MAP_T))
   // 动态背景最后出场：等光柱 / 标记 / 标签 / 飞线等全部出场完成后才开始淡入（大数据量下上限约 40 个错峰）
   const layerEnd = (start, stagger, dur, n) => start + Math.min(Math.max(0, n - 1), 40) * stagger + dur
   const dynBgStart = Math.max(
@@ -928,8 +933,8 @@ const drawFrame = (t, immediate = false) => {
     layerEnd(LABEL_START, LABEL_STAGGER, LABEL_DUR, labelEls.length),
     layerEnd(FLY_START, FLY_STAGGER, FLY_DUR, allFlyLines.length)
   ) + 60
-  const bgReveal = Math.max(0, Math.min(1, (tl - dynBgStart) / BG_T))
-  const edgeReveal = Math.max(0, Math.min(1, (tl - MAP_T - 40) / 320))
+  const bgReveal = mapRevealInstant ? 1 : Math.max(0, Math.min(1, (tl - dynBgStart) / BG_T))
+  const edgeReveal = mapRevealInstant ? 1 : Math.max(0, Math.min(1, (tl - MAP_T - 40) / 320))
   const regionColored = shapes.some((sh) => sh && (sh._colorOverride || (sh._t != null && sh._t >= 0)))
   // 下钻 / 返回切换地图时：新地图从 0.86 倍平滑放大到 1，形成切换过渡（首次打开不播放）
   if (enTrans) {
@@ -1062,7 +1067,7 @@ const drawFrame = (t, immediate = false) => {
   /* ===== 静态背景（独立于动态背景）：grid 纯网格 / dotGrid 网格 + 交点十字 + 规则点阵（参考 ThreeMaps Grid.js） ===== */
   const staticBgStyle = cfg.staticBackgroundStyle || 'none'
   // 静态背景出场过渡：等地图 / 环形样式之后，由中心向外展开（缩放）+ 淡入
-  const staticRaw = Math.max(0, Math.min(1, (tl - STATIC_START) / STATIC_T))
+  const staticRaw = mapRevealInstant ? 1 : Math.max(0, Math.min(1, (tl - STATIC_START) / STATIC_T))
   if ((staticBgStyle === 'grid' || staticBgStyle === 'dotGrid') && staticRaw > 0) {
     const staticEase = 1 - Math.pow(1 - staticRaw, 3)
     const staticSc = 0.56 + 0.44 * staticEase
@@ -1404,7 +1409,7 @@ const drawFrame = (t, immediate = false) => {
     const CR = Math.min(98, Math.max(36, outlineRadius + 3.5)) * cScale
     const tk = Math.max(0.78, Math.min(1.05, CR / 78))
     // 环形样式出场过渡：地图出现后从外圈向归位放大 + 淡入 + 缓慢旋转收束
-    const compassRaw = Math.max(0, Math.min(1, (tl - COMPASS_START) / COMPASS_T))
+    const compassRaw = mapRevealInstant ? 1 : Math.max(0, Math.min(1, (tl - COMPASS_START) / COMPASS_T))
     const compassEase = 1 - Math.pow(1 - compassRaw, 3)
     const compSc = 0.66 + 0.34 * compassEase
     const spinIn = (1 - compassEase) * 1.2
@@ -2418,7 +2423,7 @@ const drawFrame = (t, immediate = false) => {
 
   // 板块名称标注（省 / 市 / 区县，随板块一起抬升）
   if (cfg.showRegionLabels && cfg.showText && shapes.length) {
-    const labelReveal = Math.max(0, Math.min(1, (tl - REGION_LABEL_START) / 420))
+    const labelReveal = mapRevealInstant ? 1 : Math.max(0, Math.min(1, (tl - REGION_LABEL_START) / 420))
     ctx.save()
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
@@ -3303,9 +3308,10 @@ const resetView = () => {
 const replay = () => {
   resetView()
   const now = performance.now()
-  timelineBase = now
-  poiTimelineBase = now
-  flyTimelineBase = now
+  mapRevealInstant = true
+  timelineBase = now - AFTER_RING
+  poiTimelineBase = now - AFTER_RING
+  flyTimelineBase = now - AFTER_RING
   markersData.forEach((m) => { m._grow = 0 })
   allPois.forEach((m) => { m._appear = 0; m._w = 0; m._h = 0; m._r = 0 })
   labelEls.forEach((lb) => {
