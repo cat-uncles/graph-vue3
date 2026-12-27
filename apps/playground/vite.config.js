@@ -6,6 +6,9 @@ const r = (p) => fileURLToPath(new URL(p, import.meta.url));
 
 export default defineConfig({
   base: './',
+  optimizeDeps: {
+    include: ['jszip', 'pako']
+  },
   plugins: [vue()],
   resolve: {
     // 一个文件夹一种图谱：@graph/radial-graph = Vue 组件，@graph/radial-graph/core = 纯 JS 引擎。
@@ -15,7 +18,9 @@ export default defineConfig({
       { find: '@graph/radial-graph/core', replacement: r('../../packages/radial-graph/core') },
       { find: '@graph/radial-graph', replacement: r('../../packages/radial-graph/view') },
       { find: '@graph/map-3d/core', replacement: r('../../packages/map-3d/core') },
-      { find: '@graph/map-3d', replacement: r('../../packages/map-3d/view') }
+      { find: '@graph/map-3d', replacement: r('../../packages/map-3d/view') },
+      { find: '@graph/org-graph/core', replacement: r('../../packages/org-graph/core') },
+      { find: '@graph/org-graph', replacement: r('../../packages/org-graph/view') }
     ]
   },
   server: {

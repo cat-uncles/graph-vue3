@@ -37,6 +37,11 @@ export default {
         { label: '异形卡片', to: '/skins' },
         { label: '外框画册', to: '/skins-framed' }
       ],
+      ORG_ITEMS: [
+        { label: '全省 20 所', to: '/org-graph' },
+        { label: '单校图谱', to: '/org-graph/school' },
+        { label: '性能压测 · 100万', to: '/org-graph/stress' }
+      ],
       MAP_ITEMS: [
         { label: '广东地图', to: '/map-3d' },
         { label: '中国地图', to: '/map-3d/china' },
@@ -53,6 +58,13 @@ export default {
     // 按模块区分菜单（与首页卡片一致）：径向关系图谱 / 3D 区域地图，只显示当前模块的入口
     currentModule() {
       const p = this.$route.path || '';
+      if (p.startsWith('/org-graph')) {
+        return {
+          kind: 'org',
+          title: '组织架构图谱',
+          sections: [{ cap: '演示', items: this.ORG_ITEMS }]
+        };
+      }
       if (p.startsWith('/map-3d')) {
         return {
           kind: 'map3d',

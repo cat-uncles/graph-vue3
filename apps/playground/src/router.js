@@ -5,6 +5,8 @@ import Stress from './pages/Stress.vue';
 import SkinGallery from './pages/SkinGallery.vue';
 import MapDemo from './pages/MapDemo.vue';
 import MapScreen from './pages/MapScreen.vue';
+import OrgGraphDemo from './pages/OrgGraphDemo.vue';
+import OrgGraphStress from './pages/OrgGraphStress.vue';
 
 // hash 模式：直接静态托管也能用，压测页参数走 #/stress?n=100000
 // 引导页（一个图谱一张卡片）→ 各图谱演示；同一套 demo 组件挂两种模式
@@ -22,6 +24,10 @@ export default createRouter({
     /* 静态异形卡片：/skins 只看异形本身，/skins-framed 是带白色外框的版本 */
     { path: '/skins', name: 'skins', component: SkinGallery },
     { path: '/skins-framed', name: 'skins-framed', component: SkinGallery, props: { framed: true } },
+    // 组织架构图谱（任务图谱）：全省汇总 / 单校
+    { path: '/org-graph', name: 'org-graph', component: OrgGraphDemo, props: { defaultSchool: 'all' } },
+    { path: '/org-graph/school', name: 'org-graph-school', component: OrgGraphDemo, props: { defaultSchool: 1 } },
+    { path: '/org-graph/stress', name: 'org-graph-stress', component: OrgGraphStress },
     // 3D 地图：Canvas 2D 软件 3D，多级下钻
     { path: '/map-3d', name: 'map-3d', component: MapDemo },
 

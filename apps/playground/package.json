@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@graph/map-3d": "workspace:*",
+    "@graph/org-graph": "workspace:*",
     "@graph/radial-graph": "workspace:*",
     "@graph/shared": "workspace:*",
     "vue": "^3.5.46",

@@ -12,6 +12,9 @@ packages/
   map-3d/          @graph/map-3d             Canvas 2D 软件 3D 行政区划地图（立体顶面 / 光柱 / 标记 / 飞线 / 材质贴图 / 多级下钻）
     core/          框架无关引擎（createRegionMap3D + 主题色阶）
     view/          Vue 3 封装 <region-map-3d>
+  org-graph/       @graph/org-graph          组织架构（任务）图谱：照搬双高平台管理端 /#/admin/graph
+    core/          常量 / 格式化工具 / 演示数据（甘肃省 20 所双高院校，结构对齐 /admin/graph 接口）
+    view/          Vue 3 封装 <org-graph>（TaskGraph 树形 Canvas 图谱 + 图例 / 流光点 / 卡片插图 / 功能开关弹窗 / 详情抽屉 / 导出）
   （以后新增图谱就新建一个文件夹，如 packages/three-graph/{core,view}）
   shared/          @graph/shared            跨图谱通用小工具：资源路径 / 全屏 / toast / 主线程让出
 apps/
@@ -35,6 +38,7 @@ pnpm build:lib    # 只打图谱包 → packages/radial-graph/dist
 pnpm build:demo   # 只构建 demo → apps/playground/dist
 pnpm build        # 先打图谱包、再构建 demo（pnpm -r，按依赖顺序）
 pnpm --filter @graph/map-3d build   # 只打 3D 地图包 → packages/map-3d/dist
+pnpm --filter @graph/org-graph build   # 只打组织架构图谱包 → packages/org-graph/dist
 pnpm preview
 ```
 
@@ -46,7 +50,10 @@ pnpm preview
 - `/#/list`：同一份数据 · **全量展开**（节点不滚动，拖动 / 滚轮查看全部）
 - 右上角「功能 / API」按钮：打开面板查看 **功能清单 / Props 参数表 / 事件表**（Props 表直接读组件真实定义）
 - `/#/stress/fixed`、`/#/stress/list`：压测（同样分固定高度 / 全量展开；参数走查询串 `?n=100000&cols=10&connect=0|1&fanout=1|5&view=actual|fit`，鸟瞰图 / 图例 / 搜索 / 设置 / 全屏 / 列头数量等界面功能已开启）
-- `/#/map-3d`：3D 行政区划地图 · 广东（广东省 21 地市，6 组图例，可下钻到区县）；`/#/map-3d/china`：3D 行政区划地图 · 中国（全国 34 省级行政区，6 大区域图例，支持省 / 市两级下钻）；均支持真实材质贴图 / 光柱 / 标记 / 轨迹飞线 / 图层样式控制，见 **[docs/MAP3D.md](docs/MAP3D.md)**
+- `/#/map-3d`：3D 行政区划地图 · 广东（广东省 21 地市，6 组图例，可下钻到区县）；`/#/map-3d/china`：3D 行政区划地图 · 中国（全国 34 省级行政区，6 大区域图例，支持省 / 市两级下钻）；均支持真实材质贴图 / 光柱 / 标记 / 轨迹飞线 / 图层样式控制，见 **[docs/MAP3D.md](docs/MAP3D.md)**
+- `/#/org-graph`：组织架构（任务）图谱 · 全省 20 所双高院校汇总，可切换单校；`/#/org-graph/school`：单校图谱。照搬双高平台管理端 `/#/admin/graph`：多视图分组（类型 / 负责人 / 部门 / 年度 / 状态）、筛选搜索、层级显示、上下 / 左右布局、展开收起动画、鸟瞰图、节点详情抽屉、导入任务图谱（模板下载 + Excel 导入）、左下角图例（点击切换显隐）、连线流光点、异形卡片插图、功能开关配置（弹窗整合：legend / flowDots / cardImages / export / import / 方向 switch）、导出图谱（照搬径向关系图谱：勾选内容 / 当前视图 / 逐节点，默认折叠的下级导出自动展开，SVG / PNG / Excel / XMind / PDF / Word / JSON）；组件用法见演示页「功能 / API」
+- 组织架构图谱导出 / 导入方法见 **[docs/ORG_GRAPH_EXPORT.md](docs/ORG_GRAPH_EXPORT.md)**（整图全展开 + 保持原始尺寸 + 分片渲染 + 模板导入）
+- 组织架构图谱性能（100 万节点压测入口、层级二分索引 / LOD / 拖动缓存）见 **[docs/ORG_GRAPH_PERFORMANCE.md](docs/ORG_GRAPH_PERFORMANCE.md)**
 
 ## 新增另一种图谱
 

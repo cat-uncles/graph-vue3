@@ -1,0 +1,40 @@
+{
+  "name": "@graph/org-graph",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "组织架构（任务）图谱：双高平台 /admin/graph 照搬的 Canvas 树形图谱（Vue 3.5 封装 + 演示数据）",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "import": "./dist/index.js"
+    },
+    "./core": {
+      "import": "./dist/core.js"
+    },
+    "./style.css": "./dist/style.css",
+    "./package.json": "./package.json"
+  },
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "scripts": {
+    "build": "vite build --config vite.lib.config.js"
+  },
+  "peerDependencies": {
+    "vue": "^3.5.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^5.2.4",
+    "vite": "^5.4.21",
+    "vue": "^3.5.46"
+  },
+  "dependencies": {
+    "jszip": "^3.10.1",
+    "pako": "^1.0.11"
+  }
+}

@@ -73,6 +73,20 @@ export default {
             { label: '数据大屏', to: '/map-3d/screen' }
           ]
         }
+        ,
+        {
+          key: 'org',
+          short: 'ORG',
+          name: '组织架构图谱',
+          tag: 'Canvas 2D',
+          desc: '照搬双高平台管理端 /admin/graph：院校 → 一级建设任务 → 二级任务点 → 目标（要点 / 成果 / 绩效 / 资金）→ 佐证材料的树形组织架构图谱；支持多视图分组、筛选、展开收起动画、鸟瞰图、详情抽屉与导出。',
+          visual: 'linear-gradient(135deg,#e9faf5 0%,#9de8d9 100%)',
+          modes: [
+            { label: '全省 20 所', to: '/org-graph' },
+            { label: '单校图谱', to: '/org-graph/school' },
+            { label: '性能压测', to: '/org-graph/stress' }
+          ]
+        }
         /* 新图谱在这里追加一张卡片，例如：
         {
           key: 'three',
