@@ -65,7 +65,7 @@ export default {
 | --- | --- | --- | --- |
 | path | Array | `[]` | 下钻路径栈，最后一项为当前地图：`{ adcode, name }` |
 | mapLoader | Function | 必填 | `(adcode) => Promise<{ geo: FeatureCollection, outline?: FeatureCollection } \| null>`；返回 `null` 表示该区域不可下钻 |
-| points | Array | `[]` | 光柱数据：`{ lng, lat, progress, label, name, group, color, colorLight, isNat, tipLines, tipHint, payload }`；也兼容 `value: [lng, lat, progress]` |
+| points | Array | `[]` | 光柱数据：`{ lng, lat, progress, label, name, group, color, colorLight, isNat, tipLines, tipHint, payload }`；也兼容 `longitude`/`latitude` 与 `value: [lng, lat, progress]`；完整字段与坐标定位规则见「点位数据格式与坐标定位规则」 |
 | showRegionLabels | Boolean | `true` | 是否显示板块名称（省 / 市 / 区县） |
 | nameFormatter | Function | `null` | 板块名称格式化（默认自动精简自治州 / 自治县名称） |
 | markerUnitName | String | `双高院校` | 统计单位名（用于悬停提示） |
@@ -115,7 +115,17 @@ export default {
 | textSize | Number | `1` | 地图文字大小倍率（0.3 ~ 4，作用于板块名称、柱状图文字、标记文字、扩散点文字） |
 | textColor | String | `'#ffffff'` | 地图文字颜色（板块名称 + 标记文字） |
 | textStrokeColor | String | `''` | 地图文字描边颜色（留空时跟随主题色 `c9`） |
-| palette | Object | `null` | 主题色阶覆盖 `{ c1..c9 }`；不传时读取 CSS 变量 `--td-brand-color-1..9`（组件 CSS 提供青绿兜底） |
+| palette | Object | `null` | 主题色阶覆盖 `{ c1..c9 }`；不传时读取 CSS 变量 `--td-brand-color-1..9`（组件 CSS 提供青绿兜底）；颜色值支持带透明度（`rgba()`、`#rrggbbaa`、`#rgba`、`transparent`），地图顶面 / 侧墙 / 悬停 / 阴影及 DOM 样式都会按该透明度渲染 |
+| mapGradient | Boolean | `true` | 地图顶面渐变色：`true` 使用渐变色；`false` 为单色底色；功能面板「主题色 → 地图渐变」可切换 |
+| mapRevealInstant | Boolean | `false` | 快速入场：`true` 时跳过地图 / 背景 / 罗盘前奏，地图立即呈现并快速依次弹出光柱 / 标签 / 飞线；默认 `false` 严格串行出场；功能面板「快速入场」可切换 |
+| mapOnlyInstant | Boolean | `false` | 纯地图快入场：`true` 时仅地图本体立即出现（不淡入），静态背景 / 罗盘 / 光柱 / 标记 / 标签 / 飞线 / 动态背景仍按顺序依次入场；默认 `false` 地图淡入后依次入场；功能面板「纯地图快入场」可切换 |
+| mapGradientColors | Array | `null` | 自定义地图顶面渐变色组（如 `['#f7d94c', '#2f6fe4']` 黄→蓝，2 个及以上颜色均匀分布）；不传时使用主题渐变色（`c4 → 底色 → c7`）；渐变仅作为地图顶面底色（不影响板块着色等其它图层，开启板块着色时仍按数据颜色叠加）；功能面板可快捷选择 黄→蓝 / 青→紫 或自定义起止色 |
+| innerWall | Boolean | `false` | 内部板块分界线围墙效果：`true` 沿内部共享边界向下挤出立体侧壁（与外围侧墙同一套受光分档，形成立体分块）；`false`（默认）为原先的纯顶面白色分界线；功能面板「围墙效果」可切换 |
+| baseColor | String | `''` | 地图底部深色底座颜色（支持 `rgba()` / `#rrggbbaa` 透明度）；留空按主题深色自动推导；功能面板「主题色 → 底座」可自定义或恢复跟随主题 |
+| showBase | Boolean | `false` | 是否显示地图底部底座；默认 `false` 为无底座（功能面板「主题色 → 底座 → 显示底座」切换） |
+| regionBorderColor | String | `''` | 地图内部板块分块线颜色（支持 `rgba()` / `#rrggbbaa` 透明度）；留空为默认白色 `rgba(255,255,255,.5)`；功能面板「分块线」可自定义或恢复默认白 |
+| liftBorderColor | String | `''` | 悬停浮起板块的描边颜色（与分块线分开控制；支持 `rgba()` / `#rrggbbaa` 透明度）；留空为默认白色 `#ffffff`；功能面板「浮起线」可自定义或恢复默认白 |
+| baseOpacity | Number | `1` | 底座整体透明度倍率（`0.1 ~ 1`，与 `baseColor` 自身 alpha 相乘）；功能面板「底座 → 透明」滑块可调 |
 | drillableAdcodes | Array \| null | `null` | 可下钻板块 adcode 白名单；`null` 表示不限 |
 | drillableLevels | Array \| null | `null` | 可下钻板块 level 白名单（中国地图示例传 `['province', 'city']`：省级 / 地市级可下钻，到区县层停止） |
 | regionData | Array | `[]` | 板块数据（用于板块着色）：`[{ adcode?, name?, value?, color?, label?, unit? }]`；按 `adcode` 优先、其次 `name` 匹配板块 |
@@ -129,6 +139,84 @@ export default {
 - 每个光柱可带 `group`（任意字符串 key）与 `color` / `colorLight`（光柱渐变主色 / 顶部高光色，不传则按 `isNat` 使用主题色阶）。
 - `hiddenGroups` 传需要隐藏的 `group` key 数组；未传 `group` 的旧数据继续用 `'national'` / `'provincial'` 控制。
 - `stats` 事件返回 `groups: { [key]: count }`，可直接渲染自定义图例（演示页示例为 6 组图例：本科院校 / 高职院校 / 技师学院 / 中职学校 / 产教融合 / 实训基地，点击图例切换显隐）。
+
+> 内部板块分界线默认不启用围墙效果（`innerWall: false`，纯顶面白色分界线）；将 `innerWall` 设为 `true`（或功能面板开启「围墙效果」）后，内部共享边界会向下挤出立体侧壁（裁剪在各自板块内，与外围侧墙同一套受光分档着色）。
+
+### 点位数据格式与坐标定位规则
+
+**光柱 `points` 字段**
+
+| 字段 | 说明 |
+| --- | --- |
+| `lng` / `lat` | 经度 / 纬度（WGS84 十进制度，经度在前纬度在后）；也支持 `longitude` / `latitude`，缺省按 `0` 处理 |
+| `value` | `[lng, lat, progress?]` 坐标与进度数组写法（与 `lng`/`lat` 二选一） |
+| `progress` | 进度 0 ~ 100（超出截断），决定柱高与标签百分比；未传按 0 |
+| `label` / `short` / `shortName` / `name` | 标签文本依次取 `label → short → shortName → name`；`name` 同时作为悬停标题 |
+| `group` | 图例分组 key（与 `hiddenGroups`、`stats.groups` 联动） |
+| `color` / `colorLight` | 光柱渐变主色 / 顶部高光色；不传时按 `isNat` 取主题色（`isNat` 也可由 `national: true` 或 `type: '国家级'` 推导） |
+| `tipLines` / `tipLine` / `tipHint` | 悬停提示附加行（字符串数组 / 单条）与底部提示语 |
+| `payload` | 点击 `select` 事件原样回传（未传回传整个原始对象） |
+
+**坐标投影与定位（光柱在地图上的位置如何计算）**
+
+1. **经纬度 → 世界平面**：取当前地图 GeoJSON 全部板块经纬度包围盒，中心为 `(中心经度, 中心纬度)`；经度按 `cos(中心纬度)` 修正（等距圆柱投影，避免横向拉伸）；统一比例 `k = 116 / max(经度跨度×cos, 纬度跨度)`，映射到世界坐标平面：`x = (lng - 中心经度) × cos × k`，`z = -(lat - 中心纬度) × k`（正北朝屏幕上方）。
+2. **世界平面 → 屏幕**：每帧按 `yaw`（绕 Y 轴）/ `pitch`（绕 X 轴）旋转 + 正交投影，再经 `fitView` 自动适配（0.9 宽 / 0.78 高）与缩放 / 平移；光柱落点固定在当前地图顶面高度 `DEPTH = 5.4`（悬停抬升板块时随板块顶面抬高 `lift × 4.2`）。
+3. **当前区域过滤**：点投影后必须落在当前地图某个板块多边形内才绘制；下钻到市 / 区县后，区域外的光柱 / 标记 / 扩散点自动过滤；飞线要求两个端点都在区域内。下钻 / 切换地图会按新地图包围盒重新投影。
+4. **光柱防重叠散开**：原始距离 `< 4.6` 世界单位（约 27px）的光柱会自动成簇，围绕簇心在各自原所属板块多边形内散开（半径 `2.2 ~ 5.2` 世界单位），绝不跨板块；悬停统计与板块归属仍按原始经纬度计算。因此密集处光柱会偏离经纬度原点，孤立光柱严格位于投影点。
+5. **柱高与标签**：世界高度 `= (23 + clamp(progress, 0, 100) × 0.22) × pillarSize`，标签位于柱顶上方 `1.2` 世界单位处并做避让。
+6. **标记点 / 扩散点**：同一投影与当前区域过滤，但不做防重叠散开，直接锚定在经纬度投影点。
+7. **未传经纬度兜底**：`points` / `markers`（含扩散点 / 图片标记）/ `flyLines` 的坐标缺失、非数字或为 `[0,0]` 时不会丢弃——优先按数据项的 `adcode` / `region` / `name` 匹配当前地图板块，取板块视觉中心并做小范围环形错位（多个无坐标项互不重叠、仍限制在板块内）；匹配不到时按数组序号轮流分配到各板块视觉中心，保证都能正常显示。飞线两端缺失时按序号兜底到不同板块中心。
+8. **坐标约定**：所有经纬度均为经度在前、纬度在后（如 `[113.28, 23.13]`）；经度越大越靠右，纬度越大越靠上。
+
+**传参示例**
+
+```js
+// 1. 光柱 points
+const points = [
+  { lng: 113.2806, lat: 23.1252, progress: 88, label: '广州', name: '广州 · 天河',
+    group: 'undergrad', color: '#0a6f5d', colorLight: '#37cbae', isNat: true,
+    tipLines: ['本科院校 · 任务完成率 88%'], tipHint: '点击查看详情', payload: { id: 1 } },
+  { value: [114.0859, 22.547, 72], name: '深圳 · 南山', label: '深圳', group: 'vocational' },
+];
+
+// 2. 标记点 / 图片标记 / 扩散点 markers
+const markers = [
+  { type: 'dot', style: 'pin', lng: 113.28, lat: 23.13, label: '广州', color: '#2f6fe4', size: 14, group: 'undergrad' },
+  { type: 'image', style: 'circle', value: [113.554, 22.225], image: '/map3d/markers/campus-badge.svg', size: 36, label: '横琴', group: 'base' },
+  { type: 'ripple', style: 'wave', lng: 114.4376, lat: 23.0974, label: '惠州', color: '#2f6fe4', size: 11, duration: 2200, group: 'vocational' },
+];
+
+// 3. 轨迹飞线 flyLines（两端都必须在当前地图板块内）
+const flyLines = [
+  { from: [113.2806, 23.1252], to: [114.0859, 22.547], color: '#0a6f5d', width: 2.2, height: 14, speed: 0.3, tail: 0.24, style: 'comet', group: 'fly-gz' },
+  { from: { lng: 113.2806, lat: 23.1252 }, to: { lng: 110.365, lat: 21.2749 }, color: '#7a5af8', style: 'plane' },
+];
+
+// 4. 板块数据 regionData + 色阶 regionColorScale
+const regionData = [
+  { adcode: '440100', name: '广州市', value: 92, label: '任务完成率', unit: '%' },
+  { name: '深圳市', value: 86, label: '任务完成率', unit: '%' },
+  { name: '佛山市', color: '#2f6fe4' },
+];
+const regionColorScale = ['#e0f3ff', '#1677ff', '#003a8c'];
+
+// 5. 下钻 path + mapLoader
+const drillPath = [{ adcode: '440000', name: '广东省' }];
+const loadMapData = async (adcode) => {
+  const [geo, outline] = await Promise.all([
+    fetch('/map3d/cities/' + adcode + '.json').then((r) => (r.ok ? r.json() : null)),
+    fetch('/map3d/outline/' + adcode + '.json').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+  ]);
+  return geo ? { geo, outline } : null; // null 表示该板块不可下钻
+};
+
+// 6. 主题色 palette / 地图渐变 mapGradientColors
+const palette = {
+  c1: '#f5fbff', c2: '#eaf6ff', c3: '#d7efff', c4: '#bfe4ff', c5: '#a3d8ff',
+  c6: '#84ccff', c7: '#6fbdf5', c8: '#5faeee', c9: '#4f9de0',
+};
+const mapGradientColors = ['#f7d94c', '#2f6fe4']; // 黄 → 蓝；不传则用主题渐变 c4 → 底色 → c7
+```
 
 ### 材质贴图 / 标记 / 轨迹飞线
 
@@ -190,7 +278,15 @@ export default {
 | 飞线 `flyLineStyle` | `comet` 流星 \| `dash` 虚线箭头 \| `pulse` 光点 \| `plane` 飞机 \| `double` 双向流星；单条 `flyLines[].style` 可覆盖 |
 | 材质 `mapTexture` | 按 `bounds` 对齐的地图专属图片（如广东卫星 / 高程 / 夜景），或 `tileSize` 平铺纹理 |
 
-**分层出场时间轴（先地图，后其它图层）**
+**分层出场时间轴（先地图，后其它图层；默认 `mapRevealInstant: false` 严格串行）**
+
+1. **地图淡入（560ms）→ 静态背景展开淡入 → 环形样式（罗盘）缩放 / 旋转收束**；
+2. **板块文字与光柱依次生长**；
+3. **标记点 / 扩散点弹出 → 光柱标签弹出 → 轨迹飞线绘制**；
+4. **最后动态背景淡入**。
+
+> 功能面板「快速入场」（`mapRevealInstant: true`）会跳过前奏：地图 / 背景 / 罗盘立即呈现，光柱 / 标签 / 飞线快速依次出场；「纯地图快入场」（`mapOnlyInstant: true`）仅地图本体立即出现（不淡入），其余图层仍按以上顺序依次入场。
+
 
 1. `0 → 560ms`：地图（顶面 / 侧墙 / 材质 / 边流光）淡入并完成缩放过渡，背景粒子 / 蜂窝 / 指南针同步渐显；
 2. `620ms` 起：光柱逐个生长（间隔 20ms，单个 460ms），同时板块名称渐显；
@@ -293,11 +389,11 @@ engine.unmount();
 
 ## 演示
 
-- `/#/map-3d`：广东省示例（`MapDemo.vue` 默认数据集 `guangdong`）；`/#/map-3d/china`：中国地图示例（路由 props `{ dataset: 'china' }`，全国 34 省级行政区，6 大区域图例，支持 **省 → 市** 两级下钻：点击省级板块进入该省地市地图，点击地市进入该市区县地图，区县层不再下钻）；`/#/map-3d/bigdata`：大数据压测示例（`dataset: 'bigdata'`，广东省地图上加载 1000 个测试数据点，6 个颜色分组均匀分布，用于验证大数据量光柱 / 图例筛选性能）。`/#/map-3d/screen`：数据大屏示例（`MapScreen.vue`，1:1 复刻「广东省数据可视化平台」：深色科技风大屏、左右 8 个 SVG 图表面板、顶部 KPI、中心 3D 广东省地图与城市数据标签 / 扩散点 / 板块着色、底部标签）。
+- `/#/map-3d`：广东省示例（`MapDemo.vue` 默认数据集 `guangdong`）；`/#/map-3d/china`：中国地图示例（路由 props `{ dataset: 'china' }`，全国 34 省级行政区，6 大区域图例，支持 **省 → 市** 两级下钻：点击省级板块进入该省地市地图，点击地市进入该市区县地图，区县层不再下钻）；`/#/map-3d/bigdata`：大数据压测示例（`dataset: 'bigdata'`，广东省地图上加载 1000 个测试数据点，6 个颜色分组均匀分布，用于验证大数据量光柱 / 图例筛选性能）。`/#/map-3d/screen`：数据大屏示例（`MapScreen.vue`，1:1 复刻「广东省数据可视化平台」：深色科技风大屏、左右 8 个 SVG 图表面板、顶部 KPI、中心 3D 广东省地图与城市数据标签 / 扩散点 / 板块着色、底部标签）。`/#/map-3d/board`：双高院校地图案例（`MapBoard.vue`，参考双高平台管理端 `/#/admin/board`：整页铺满 3D 甘肃省地图、左下当前区域、右下工具栏与图例、右侧双高院校清单、点击光柱 / 清单查看上报详情，支持 甘肃省 → 市州 → 区县 三级下钻与青绿 / 丹霞红主题切换，数据来自 `public/map3d/{provinces,cities,counties,outline}`）。
 - 演示地图数据位于 `apps/playground/public/map3d/`（`china.json`、`provinces/*.json` 各省地市地图、`cities/*.json` 各市区县地图、`counties/*.json` 广东区县单边界、`outline/*.json` 轮廓；全国省 / 市数据已简化为 4 位小数、约 10.6MB），真实材质贴图在 `textures/`、图片标记在 `markers/`，
   `mapLoader` 按 adcode 读取对应 JSON；换省份只需替换数据源与 `mapLoader`。
   - 中国地图示例数据：`china.json`（DataV 全国省级行政区 GeoJSON）+ `outline/100000.json`；中国材质贴图为 NASA GIBS 按中国经纬度范围 `[73.502355, 3.39716187, 135.09567, 53.563269]` 对齐的 `china-satellite.jpg` / `china-relief.jpg` / `china-night.jpg`。
   - 广东真实材质贴图来自 NASA GIBS（公开影像数据，1024×782，按广东经纬度范围 `[109.654937, 20.211718, 117.192935, 25.516771]` 1:1 对齐，放在 `public/map3d/textures/`）：`BlueMarble_ShadedRelief_Bathymetry`（卫星地貌）、`ASTER_GDEM_Color_Shaded_Relief`（高程晕渲）、`VIIRS_CityLights_2012`（夜间灯光，`blend: 'screen'`）。
 - 演示页默认所有功能开关关闭、材质为「无贴图」（仅展示基础 3D 地图）；打开需要的按钮后点右上角「刷新」即可重播整套效果。
-- 演示页底部居中悬浮「功能开关」按钮打开弹窗功能面板（已移除页面顶部标题栏），以分类卡片收纳全部按钮：图层（柱状图 / 标记点 / 扩散点 / 轨迹飞线 / 板块着色）、交互（提示框 / 地图浮起 / 图例）、静态背景（网格 / 点阵网格 / 无）、动态背景（蜂窝 / 星点 / 脉冲 / 波纹 / 无）、环形样式（科技罗盘 / 旋转光环 / 无）、标记点样式（光点 / 图钉 / 图片标记）、扩散点样式（波纹 / 雷达）、光柱样式（光束 / 星尘光柱 / 光锥 / 柱状图文字标签：胶囊 / 科技 / 气泡，按分组颜色区分）、飞线样式（流星 / 虚线 / 光点 / 飞机 / 双向流星）、边流光样式（流光 / 呼吸 / 虚线 / 无）、尺寸（统一大小 / 标记点大小 / 扩散点大小）、文字（板块文字 / 柱状图文字 / 标记文字 / 扩散点文字 / 文字颜色 / 描边颜色 / 描边跟随主题）、材质贴图（卫星地貌 / 高程晕渲 / 夜间灯光 / 无贴图）、主题色（科技浅蓝 / 党中央红），每个可视图层卡片均带「大小」滑块：背景与环形统一大小、标记点大小、扩散点大小（标签直接叫「大小」）、柱状图大小、轨迹飞线大小、边流光大小、地图文字大小；文字显隐与样式分别跟随对应卡片（板块文字 / 标记文字 / 扩散点文字均支持「纯文字 / 胶囊 / 科技」三种样式，柱状图文字支持「胶囊 / 科技 / 气泡」），板块文字与文字颜色放在「图层与板块文字」卡片；左下角「当前区域」文字支持显隐、大小（0.5 ~ 3×）与颜色控制，颜色留空时默认跟随主题色，可选色后动态生效；底部提供关闭与刷新重播；右上角为缩放、平移 / 旋转分段切换、聚焦、复位、刷新、导出、导入、全屏（导出与导入为独立按钮）；导出弹窗参考径向关系图谱：左侧勾选导出内容（光柱 / 标记点 / 扩散点 / 轨迹飞线 / 板块数据 / 样式配置），右侧选择格式（PNG 图片 / Excel 表格 / JSON 数据）与清晰度；导入弹窗支持 JSON 数据快照与 Excel (.xlsx) 工作簿（可还原数据与样式），并提供「下载 Excel 模板 / 下载 JSON 模板」按钮，地图卡片支持浏览器全屏（按当前开关与样式重播整套出场动画，不重置按钮状态）。右下角图例除 6 组柱状图分组外，标记点 / 扩散点 / 轨迹飞线也各自按 6 个颜色分组（广东：本科院校 / 高职院校 / 技师学院 / 中职学校 / 产教融合 / 实训基地；中国：华北 / 东北 / 华东 / 华中 / 华南 / 西部），数据项通过 `group` + `color` 分组着色，图例图标随分组颜色与当前样式变化，点击任意图例项即可单独切换该分组显隐；演示数据为每类各写了 6 组测试（光柱 / 标记点 / 扩散点 / 轨迹飞线均覆盖 6 组）。演示标记同时展示了 halo / pin / ring、wave / radar / pulse、plain / circle / square 多种样式。
+- 演示页底部居中悬浮「功能开关」按钮打开弹窗功能面板（已移除页面顶部标题栏），以分类卡片收纳全部按钮：图层（柱状图 / 标记点 / 扩散点 / 轨迹飞线 / 板块着色 / 板块色阶自定义：4 档颜色可调或跟随主题）、交互（提示框 / 地图浮起 / 图例）、静态背景（网格 / 点阵网格 / 无）、动态背景（蜂窝 / 星点 / 脉冲 / 波纹 / 无）、环形样式（科技罗盘 / 旋转光环 / 无）、标记点样式（光点 / 图钉 / 图片标记）、扩散点样式（波纹 / 雷达）、光柱样式（光束 / 星尘光柱 / 光锥 / 柱状图文字标签：胶囊 / 科技 / 气泡，按分组颜色区分）、飞线样式（流星 / 虚线 / 光点 / 飞机 / 双向流星）、边流光样式（流光 / 呼吸 / 虚线 / 无）、尺寸（统一大小 / 标记点大小 / 扩散点大小）、文字（板块文字 / 柱状图文字 / 标记文字 / 扩散点文字 / 文字颜色 / 描边颜色 / 描边跟随主题）、材质贴图（卫星地貌 / 高程晕渲 / 夜间灯光 / 无贴图）、主题色（科技浅蓝 / 党中央红 / 青绿 / 自定义主色：选主色自动生成整组明暗色阶；透明度滑块 10%~100% 使主题色带透明度并作用于地图面色 / 侧墙 / 悬停 / 阴影 / 背景（工具栏、当前区域文案等界面样式保持不透明）；底座颜色可自定义（留空跟随主题深色）；右上角工具栏可切换是否跟随主题色），每个可视图层卡片均带「大小」滑块：背景与环形统一大小、标记点大小、扩散点大小（标签直接叫「大小」）、柱状图大小、轨迹飞线大小、边流光大小、地图文字大小；文字显隐与样式分别跟随对应卡片（板块文字 / 标记文字 / 扩散点文字均支持「纯文字 / 胶囊 / 科技」三种样式，柱状图文字支持「胶囊 / 科技 / 气泡」），板块文字与文字颜色放在「图层与板块文字」卡片；左下角「当前区域」文字支持显隐、大小（0.5 ~ 3×）与颜色控制，颜色留空时默认跟随主题色，可选色后动态生效；底部提供关闭与刷新重播；右上角为缩放、平移 / 旋转分段切换、聚焦、复位、刷新、导出、导入、全屏（导出与导入为独立按钮）；导出弹窗参考径向关系图谱：左侧勾选导出内容（光柱 / 标记点 / 扩散点 / 轨迹飞线 / 板块数据 / 样式配置），右侧选择格式（PNG 图片 / Excel 表格 / JSON 数据）与清晰度；导入弹窗支持 JSON 数据快照与 Excel (.xlsx) 工作簿（可还原数据与样式），并提供「下载 Excel 模板 / 下载 JSON 模板」按钮，地图卡片支持浏览器全屏（按当前开关与样式重播整套出场动画，不重置按钮状态）。右下角图例除 6 组柱状图分组外，标记点 / 扩散点 / 轨迹飞线也各自按 6 个颜色分组（广东：本科院校 / 高职院校 / 技师学院 / 中职学校 / 产教融合 / 实训基地；中国：华北 / 东北 / 华东 / 华中 / 华南 / 西部），数据项通过 `group` + `color` 分组着色，图例图标随分组颜色与当前样式变化，点击任意图例项即可单独切换该分组显隐；演示数据为每类各写了 6 组测试（光柱 / 标记点 / 扩散点 / 轨迹飞线均覆盖 6 组）。演示标记同时展示了 halo / pin / ring、wave / radar / pulse、plain / circle / square 多种样式。
 - 左下角当前区域为「胶囊副标题 + 大号渐变区域名」（参照项目样式）；右下角图例图标与地图光柱一致（渐变光柱 + 底部着落光斑），右上角「功能 / API」可查看 Props / 事件 / 方法。

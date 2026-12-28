@@ -1,5 +1,6 @@
 <template>
   <div ref="root" class="c3-root">
+    <div class="c3-bg" aria-hidden="true" />
     <canvas ref="canvas" class="c3-canvas" />
     <div ref="labelLayer" class="c3-labels" />
     <div v-if="showLoading && loading" class="c3-loading"><span class="c3-loading-spin" aria-hidden="true" /><span>加载 3D 地图…</span></div>
@@ -147,6 +148,26 @@ export default {
     regionData: { type: Array, default: () => [] },
     /** 板块数值色阶（颜色数组，按 value 最小值→最大值渐变；不传时使用主题色阶 c3→c5→c7→c9） */
     regionColorScale: { type: Array, default: null },
+    /** 地图顶面渐变色（主题色 c4 → 底色 → c7）；false 为单色底色 */
+    mapGradient: { type: Boolean, default: true },
+    /** 自定义地图顶面渐变色组（如 ['#f7d94c', '#2f6fe4'] 黄→蓝）；不传时使用主题渐变色 */
+    mapGradientColors: { type: Array, default: null },
+    /** 内部板块分界线围墙效果（分界线向下挤出立体侧壁）；默认 false 为纯顶面分界线 */
+    innerWall: { type: Boolean, default: false },
+    /** 地图底部深色底座颜色（支持 rgba / #rrggbbaa 透明度）；留空根据主题深色自动推导 */
+    baseColor: { type: String, default: '' },
+    /** 是否显示地图底部底座；默认 false 为无底座 */
+    showBase: { type: Boolean, default: false },
+    /** 底座整体透明度倍率（0 ~ 1，默认 1；与 baseColor 自身 alpha 相乘） */
+    baseOpacity: { type: Number, default: 1 },
+    /** 快速入场：true 跳过地图 / 背景 / 罗盘前奏立即呈现并快速依次弹出光柱 / 标签 / 飞线；默认 false */
+    mapRevealInstant: { type: Boolean, default: false },
+    /** 纯地图快入场：true 仅地图本体立即出现（不淡入），其余图层仍按顺序依次入场；默认 false */
+    mapOnlyInstant: { type: Boolean, default: false },
+    /** 地图内部板块分块线颜色（支持 rgba / #rrggbbaa 透明度）；留空为默认白色 rgba(255,255,255,.5) */
+    regionBorderColor: { type: String, default: '' },
+    /** 悬停浮起板块的描边颜色（支持 rgba / #rrggbbaa 透明度）；留空为默认白色 #ffffff */
+    liftBorderColor: { type: String, default: '' },
     /** 主题色阶覆盖 { c1..c9 }；不传时读取 CSS 变量 --td-brand-color-1..9 */
     palette: { type: Object, default: null },
     /** 地图材质贴图：图片 URL，或 { url | image, opacity, tileSize, repeat, blend } */
@@ -348,6 +369,19 @@ export default {
         if (this.engine) this.engine.refreshRegions();
       }
     },
+    mapGradient() { this.syncOptions(); },
+    innerWall() { this.syncOptions(); },
+    baseColor() { this.syncOptions(); },
+    showBase() { this.syncOptions(); },
+    baseOpacity() { this.syncOptions(); },
+    mapRevealInstant() { this.syncOptions(); if (this.engine) this.engine.replay(); },
+    mapOnlyInstant() { this.syncOptions(); if (this.engine) this.engine.replay(); },
+    regionBorderColor() { this.syncOptions(); },
+    liftBorderColor() { this.syncOptions(); },
+    mapGradientColors: {
+      deep: true,
+      handler() { this.syncOptions(); }
+    },
     tipMeasureKey() {
       this.$nextTick(this.measureTip);
     }
@@ -433,6 +467,16 @@ export default {
         drillableLevels: this.drillableLevels,
         regionData: this.regionData,
         regionColorScale: this.regionColorScale,
+        mapGradient: this.mapGradient,
+        mapGradientColors: this.mapGradientColors,
+        innerWall: this.innerWall,
+        baseColor: this.baseColor,
+        showBase: this.showBase,
+        baseOpacity: this.baseOpacity,
+        mapRevealInstant: this.mapRevealInstant,
+        mapOnlyInstant: this.mapOnlyInstant,
+        regionBorderColor: this.regionBorderColor,
+        liftBorderColor: this.liftBorderColor,
         palette: this.palette,
         mapTexture: this.mapTexture,
         markers: this.markers,
@@ -537,6 +581,15 @@ export default {
   position: relative; flex: 1; min-height: 0; width: 100%; height: 100%; overflow: hidden;
   border-radius: 0 0 18px 18px;
   background: radial-gradient(ellipse at 50% 38%, #ffffff 0%, color-mix(in srgb, var(--td-brand-color-1, #f5fbff) 72%, #fff) 52%, color-mix(in srgb, var(--td-brand-color-2, #eaf6ff) 62%, #fff) 100%);
+}
+.c3-bg {
+  position: absolute; inset: 0; pointer-events: none; opacity: .8;
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--td-brand-color-7, #6fbdf5) 9%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--td-brand-color-7, #6fbdf5) 9%, transparent) 1px, transparent 1px);
+  background-size: 38px 38px;
+  mask-image: radial-gradient(ellipse at 50% 46%, #000 22%, transparent 78%);
+  -webkit-mask-image: radial-gradient(ellipse at 50% 46%, #000 22%, transparent 78%);
 }
 .c3-canvas { position: absolute; inset: 0; display: block; cursor: grab; touch-action: none; }
 .c3-canvas:active { cursor: grabbing; }

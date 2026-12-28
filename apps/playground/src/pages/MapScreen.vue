@@ -296,7 +296,17 @@
             :fly-line-size="flyLineSize"
             :region-data="activeRegionData"
             :region-color-scale="regionColorScale"
-            :palette="palette"
+            :map-gradient="mapGradient"
+            :map-gradient-colors="mapGradientColors"
+            :inner-wall="innerWall"
+            :base-color="baseColor"
+            :region-border-color="regionBorderColor"
+            :lift-border-color="liftBorderColor"
+            :show-base="showBase"
+            :base-opacity="baseOpacity"
+            :map-reveal-instant="mapRevealInstant"
+            :map-only-instant="mapOnlyInstant"
+            :palette="basePalette"
             :map-texture="mapTexture"
             :show-pillars="showPillars"
             :show-region-labels="showRegionLabels"
@@ -481,6 +491,8 @@
       :visible="configOpen"
       :state="panelState"
       :texture-options="textures"
+      :region-scale-default="regionScaleDefault"
+      :palette="palette"
       @close="configOpen = false"
       @refresh="refreshScreen"
       @angle-change="applyAngle"
@@ -505,6 +517,22 @@
             <li><code>regionData</code> / <code>regionColorScale</code>：各市板块渐变着色</li>
             <li><code>pillarStyle</code> / <code>markerStyle</code> / <code>rippleStyle</code>：光束 / 图片标记 / 波纹</li>
           </ul>
+          <h3>数据格式（简，详见 docs/MAP3D.md「点位数据格式与坐标定位规则」）</h3>
+          <ul>
+            <li><code>points</code>（光柱）：<code>{ lng, lat, progress, label, name, group, color, colorLight, isNat, tipLines, tipHint, payload }</code>，也兼容 <code>longitude/latitude</code> 与 <code>value:[lng,lat,progress]</code></li>
+            <li><code>markers</code>（标记点 / 图片标记 / 扩散点）：<code>{ type:'dot'|'image'|'ripple', lng, lat, label, color, size, image, duration, group, ... }</code>，坐标同光柱</li>
+            <li><code>flyLines</code>：<code>{ from, to, color, width, height, speed, tail, style, group }</code>，两端都在当前地图板块内才绘制</li>
+            <li><code>regionData</code>：<code>[{ adcode, name, value, color, label, unit }]</code>，value 按 min~max 映射到 <code>regionColorScale</code></li>
+            <li><b>定位</b>：经纬度按当前地图包围盒等距圆柱投影到世界平面（经度乘 cos 中心纬度，正北朝上），再经 yaw/pitch 旋转与正交投影到屏幕；只保留落在当前地图板块内的点；密集光柱（&lt;4.6 世界单位）会在原所属板块内自动散开防重叠，所以密集处会偏离经纬度原点；柱高由 progress 决定。</li>
+          </ul>
+          <h3>进场顺序（默认严格串行）</h3>
+          <ol>
+            <li>地图淡入（560ms）→ 静态背景展开淡入 → 环形样式（罗盘）缩放 / 旋转收束</li>
+            <li>板块文字与光柱依次生长</li>
+            <li>标记点 / 扩散点弹出 → 光柱标签弹出 → 轨迹飞线绘制</li>
+            <li>最后动态背景淡入</li>
+          </ol>
+          <p>默认 <code>mapRevealInstant: false</code> 且 <code>mapOnlyInstant: false</code>（地图淡入）；「快速入场」（<code>mapRevealInstant: true</code>）跳过前奏快速入场；「纯地图快入场」（<code>mapOnlyInstant: true</code>）仅地图本体不淡入立即出现，其余图层仍按顺序依次入场。</p>
           <h3>页面模块</h3>
           <ul>
             <li>顶部：标题、天气、导航按钮、日期时间</li>
@@ -522,6 +550,7 @@
 import RegionMap3D from '@graph/map-3d';
 import { publicAsset } from '@graph/shared';
 import MapFeaturePanel from '../components/MapFeaturePanel.vue';
+import { applyPaletteAlpha, applyColorsAlpha } from '../utils/color';
 
 const EXTENT = 116;
 
@@ -1057,6 +1086,20 @@ export default {
       markerLabelStyle: 'plain',
       rippleLabelStyle: 'plain',
       themeName: 'techBlue',
+      customPalette: { ...SCREEN_PALETTES.techBlue },
+      themeAlpha: 1,
+      customRegionScale: null,
+      toolbarFollowTheme: true,
+      mapGradient: true,
+      mapGradientColors: null,
+      innerWall: false,
+      baseColor: '',
+      showBase: false,
+      baseOpacity: 1,
+      mapRevealInstant: false,
+      mapOnlyInstant: false,
+      regionBorderColor: '',
+      liftBorderColor: '',
       texMode: 'off',
       themes: SCREEN_THEMES,
       textures: SCREEN_TEXTURES,
@@ -1194,10 +1237,18 @@ export default {
         return { ...q, x: x0 + i * dx, y1, y2 }
       })
     },
-    palette() {
+    basePalette() {
+      if (this.themeName === 'custom') return { ...this.customPalette }
       return SCREEN_PALETTES[this.themeName] || SCREEN_PALETTES.techBlue
     },
+    palette() {
+      return applyPaletteAlpha(this.basePalette, this.themeAlpha)
+    },
     regionColorScale() {
+      const base = this.customRegionScale || SCREEN_REGION_SCALES[this.themeName] || SCREEN_REGION_SCALES.techBlue
+      return applyColorsAlpha(base, this.themeAlpha)
+    },
+    regionScaleDefault() {
       return SCREEN_REGION_SCALES[this.themeName] || SCREEN_REGION_SCALES.techBlue
     },
     activeRegionData() {
@@ -1238,13 +1289,13 @@ export default {
         viewYaw: 'angleYaw',
       };
       const parent = this;
-      const keys = ['backgroundStyle','compassStyle','decorSize','dynamicBgSize','edgeGlowSize','edgeGlowStyle','flyLineSize','flyLineStyle','hoverFocus','liftOnHover','markerLabelStyle','markerSize','markerStyle','pillarLabelColor','pillarLabelLight','pillarLabelStyle','pillarSize','pillarStyle','regionLabelStyle','rippleLabelStyle','rippleSize','rippleStyle','showFlyLines','showLegend','showMarkerLabels','showMarkers','showPillarLabels','showPillars','showRegionColors','showRegionLabels','showRippleLabels','showRipples','showTooltip','staticBackgroundStyle','staticBgSize','texMode','textColor','textSize','textStrokeColor','theme','viewPitch','viewPreset','viewYaw','regionText'];
+      const keys = ['backgroundStyle','compassStyle','customPalette','decorSize','dynamicBgSize','edgeGlowSize','edgeGlowStyle','flyLineSize','flyLineStyle','hoverFocus','liftOnHover','markerLabelStyle','markerSize','markerStyle','pillarLabelColor','pillarLabelLight','pillarLabelStyle','pillarSize','pillarStyle','regionColorScale','regionLabelStyle','rippleLabelStyle','rippleSize','rippleStyle','showFlyLines','showLegend','showMarkerLabels','showMarkers','showPillarLabels','showPillars','showRegionColors','showRegionLabels','showRippleLabels','showRipples','showTooltip','staticBackgroundStyle','staticBgSize','texMode','textColor','textSize','textStrokeColor','theme','themeAlpha','toolbarFollowTheme','mapGradient','mapGradientColors','innerWall','baseColor','showBase','baseOpacity','mapRevealInstant','mapOnlyInstant','regionBorderColor','liftBorderColor','viewPitch','viewPreset','viewYaw','regionText'];
       keys.forEach((k) => {
         const target = map[k] || k;
         Object.defineProperty(obj, k, {
           enumerable: true,
-          get: () => parent[target],
-          set: (v) => { parent[target] = v; }
+          get: () => (k === 'regionColorScale' ? parent.customRegionScale : parent[target]),
+          set: (v) => { if (k === 'regionColorScale') parent.customRegionScale = v; else parent[target] = v; }
         });
       });
       return obj;

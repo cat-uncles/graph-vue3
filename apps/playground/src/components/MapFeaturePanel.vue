@@ -18,6 +18,15 @@
               <button type="button" class="md-fbtn" :class="{ on: state.showRipples }" :aria-pressed="state.showRipples" @click="state.showRipples = !state.showRipples" title="显示 / 隐藏扩散点（样式：波纹 / 雷达）">扩散点</button>
               <button type="button" class="md-fbtn" :class="{ on: state.showFlyLines }" :aria-pressed="state.showFlyLines" @click="state.showFlyLines = !state.showFlyLines" title="显示 / 隐藏轨迹飞线">轨迹飞线</button>
               <button type="button" class="md-fbtn" :class="{ on: state.showRegionColors }" :aria-pressed="state.showRegionColors" @click="state.showRegionColors = !state.showRegionColors" title="按 regionData 数据为地图板块着色 / 恢复默认单色">板块着色</button>
+              <button type="button" class="md-fbtn" :class="{ on: state.innerWall !== false }" :aria-pressed="state.innerWall !== false" title="内部板块分界线围墙效果：开启为分界线向下挤出立体侧壁，关闭为原先的纯顶面分界线" @click="state.innerWall = state.innerWall === false">围墙效果</button>
+            </div>
+            <div class="md-prow">
+              <span class="md-flabel">板块色阶</span>
+              <label v-for="(c, i) in regionScaleSwatches" :key="'rsc' + i" class="md-color" :title="`板块着色色阶第 ${i + 1} 档（低 → 高）`">
+                <input type="color" :value="c" @input="setRegionScaleColor(i, $event.target.value)" />
+              </label>
+              <button type="button" class="md-fbtn" :class="{ on: !state.regionColorScale }" title="板块色阶跟随当前主题色（c3 → c5 → c7 → c9）" @click="state.regionColorScale = null">跟随主题</button>
+              <span class="md-flabel" style="font-weight:500;color:#93a1af;">{{ state.regionColorScale ? '自定义板块色组' : '默认主题色阶' }}</span>
             </div>
             <div class="md-prow">
               <span class="md-flabel">板块文字</span>
@@ -38,6 +47,20 @@
               </label>
               <button type="button" class="md-fbtn" :class="{ on: !state.textStrokeColor }" title="描边颜色跟随当前主题色" @click="state.textStrokeColor = ''">描边跟随主题</button>
             </div>
+            <div class="md-prow">
+              <span class="md-flabel">分块线</span>
+              <label class="md-color" title="地图内部板块分块线颜色（支持自定义）">
+                <input type="color" :value="toHex6(state.regionBorderColor || '#ffffff')" @input="state.regionBorderColor = $event.target.value" />
+              </label>
+              <button type="button" class="md-fbtn" :class="{ on: !state.regionBorderColor }" title="恢复默认白色分块线" @click="state.regionBorderColor = ''">默认白</button>
+              <span class="md-flabel" style="font-weight:500;color:#93a1af;">{{ state.regionBorderColor ? '自定义分块线颜色' : '默认白色分块线' }}</span>
+              <span class="md-flabel">浮起线</span>
+              <label class="md-color" title="悬停浮起板块的描边颜色（与分块线分开控制）">
+                <input type="color" :value="toHex6(state.liftBorderColor || '#ffffff')" @input="state.liftBorderColor = $event.target.value" />
+              </label>
+              <button type="button" class="md-fbtn" :class="{ on: !state.liftBorderColor }" title="恢复浮起板块默认白色描边" @click="state.liftBorderColor = ''">默认白</button>
+              <span class="md-flabel" style="font-weight:500;color:#93a1af;">{{ state.liftBorderColor ? '自定义浮起线颜色' : '默认浮起描边' }}</span>
+            </div>
           </div>
 
           <div class="md-pcard">
@@ -47,6 +70,8 @@
               <button type="button" class="md-fbtn" :class="{ on: state.liftOnHover }" :aria-pressed="state.liftOnHover" @click="state.liftOnHover = !state.liftOnHover" title="悬停板块时是否抬升浮起">地图浮起</button>
               <button type="button" class="md-fbtn" :class="{ on: state.hoverFocus }" :aria-pressed="state.hoverFocus" @click="state.hoverFocus = !state.hoverFocus" title="聚焦模式：悬停板块时只显示当前板块的柱状、散点等内容，其它板块淡出并隐藏">聚焦</button>
               <button type="button" class="md-fbtn" :class="{ on: state.showLegend }" :aria-pressed="state.showLegend" @click="state.showLegend = !state.showLegend" title="显示 / 隐藏右下角图例">图例</button>
+              <button type="button" class="md-fbtn" :class="{ on: state.mapRevealInstant === true }" :aria-pressed="state.mapRevealInstant === true" title="快速入场：开启后跳过地图 / 背景 / 罗盘前奏，地图立即呈现并快速依次弹出光柱 / 标签 / 飞线；默认关闭为严格串行出场（切换后可点「刷新重播」查看）" @click="state.mapRevealInstant = state.mapRevealInstant !== true">快速入场</button>
+              <button type="button" class="md-fbtn" :class="{ on: state.mapOnlyInstant === true }" :aria-pressed="state.mapOnlyInstant === true" title="纯地图快入场：开启后仅地图本体立即出现（不淡入），静态背景 / 罗盘 / 光柱 / 标记 / 标签 / 飞线 / 动态背景仍按顺序依次入场；默认关闭时地图也淡入（切换后可点「刷新重播」查看）" @click="state.mapOnlyInstant = state.mapOnlyInstant !== true">纯地图快入场</button>
             </div>
           </div>
 
@@ -194,11 +219,62 @@
             </div>
           </div>
 
-          <div class="md-pcard">
-            <div class="md-pcard-title">主题色<span>品牌色阶</span></div>
+          <div class="md-pcard md-pcard--wide">
+            <div class="md-pcard-title">主题色<span>预设 / 自定义主色（自动生成明暗色阶）</span></div>
             <div class="md-prow">
-              <button type="button" class="md-fbtn md-theme-btn" :class="{ on: state.theme === 'techBlue' }" :aria-pressed="state.theme === 'techBlue'" title="切换主题色：科技浅蓝" @click="state.theme = 'techBlue'"><i class="md-theme-dot tech-blue" />科技浅蓝</button>
-              <button type="button" class="md-fbtn md-theme-btn" :class="{ on: state.theme === 'partyRed' }" :aria-pressed="state.theme === 'partyRed'" title="切换主题色：党中央红" @click="state.theme = 'partyRed'"><i class="md-theme-dot party-red" />党中央红</button>
+              <button v-for="t in THEME_OPTIONS" :key="t.key" type="button" class="md-fbtn md-theme-btn" :class="{ on: state.theme === t.key }" :aria-pressed="state.theme === t.key" :title="`切换主题色：${t.label}`" @click="state.theme = t.key">
+                <i class="md-theme-dot" :class="t.dot" />{{ t.label }}
+              </button>
+              <button type="button" class="md-fbtn md-theme-btn" :class="{ on: state.theme === 'custom' }" :aria-pressed="state.theme === 'custom'" title="自定义主题色（选主色自动生成整组色阶）" @click="state.theme = 'custom'">
+                <i class="md-theme-dot" :style="customDotStyle" />自定义
+              </button>
+              <label v-if="state.theme === 'custom' && state.customPalette" class="md-color" title="选择主色后自动生成整组明暗色阶 c1 ~ c9">
+                <input type="color" :value="state.customPalette.c6 || '#84ccff'" aria-label="自定义主题主色" @input="applyCustomBase($event.target.value)" />
+              </label>
+            </div>
+            <div class="md-prow">
+              <span class="md-flabel">工具栏</span>
+              <button type="button" class="md-fbtn" :class="{ on: state.toolbarFollowTheme !== false }" :aria-pressed="state.toolbarFollowTheme !== false" title="右上角工具栏是否跟随主题色（关闭后使用固定默认配色）" @click="state.toolbarFollowTheme = state.toolbarFollowTheme === false">跟随主题</button>
+              <span class="md-flabel" style="font-weight:500;color:#93a1af;">{{ state.toolbarFollowTheme === false ? '固定默认配色' : '工具栏随主题色变化' }}</span>
+            </div>
+            <div class="md-prow">
+              <span class="md-flabel">底座</span>
+              <button type="button" class="md-fbtn" :class="{ on: state.showBase !== false }" :aria-pressed="state.showBase !== false" title="显示 / 隐藏地图底部底座（无底座）" @click="state.showBase = state.showBase === false">显示底座</button>
+              <template v-if="state.showBase !== false">
+                <label class="md-color" title="地图底部深色底座颜色（支持自定义）">
+                  <input type="color" :value="baseColorHex" @input="state.baseColor = $event.target.value" />
+                </label>
+                <button type="button" class="md-fbtn" :class="{ on: !state.baseColor }" title="底座颜色跟随主题深色自动推导" @click="state.baseColor = ''">跟随主题</button>
+                <label class="md-range" title="底座透明度（0% 全透明 → 100% 不透明）">透明
+                  <input type="range" min="0.1" max="1" step="0.05" :value="state.baseOpacity == null ? 1 : state.baseOpacity" @input="state.baseOpacity = Number($event.target.value)" />
+                  <b>{{ Math.round((state.baseOpacity == null ? 1 : state.baseOpacity) * 100) }}%</b>
+                </label>
+              </template>
+              <span class="md-flabel" style="font-weight:500;color:#93a1af;">{{ state.showBase === false ? '无底座' : (state.baseColor ? '自定义底座颜色' : '主题深色底座') }}</span>
+            </div>
+            <div class="md-prow">
+              <span class="md-flabel">透明度</span>
+              <label class="md-range" title="主题色透明度（0% 全透明 → 100% 不透明），作用于地图面色 / 侧墙 / 悬停 / 阴影 / 背景与组件 DOM 样式">
+                <input type="range" min="0.1" max="1" step="0.05" :value="state.themeAlpha == null ? 1 : state.themeAlpha" @input="state.themeAlpha = Number($event.target.value)" />
+                <b>{{ Math.round((state.themeAlpha == null ? 1 : state.themeAlpha) * 100) }}%</b>
+              </label>
+              <span class="md-flabel" style="font-weight:500;color:#93a1af;">{{ state.themeAlpha == null || Number(state.themeAlpha) >= 1 ? '不透明' : '主题色带透明度（地图面色 / 侧墙 / 阴影 / 背景同透）' }}</span>
+            </div>
+            <div class="md-prow">
+              <span class="md-flabel">地图</span>
+              <button type="button" class="md-fbtn" :class="{ on: state.mapGradient !== false }" :aria-pressed="state.mapGradient !== false" title="地图顶面使用渐变色（关闭为单色底色）" @click="state.mapGradient = state.mapGradient === false">渐变色</button>
+              <template v-if="state.mapGradient !== false">
+                <label class="md-color" title="地图渐变起点颜色">起
+                  <input type="color" :value="gradientColorAt(0)" @input="setGradientStop(0, $event.target.value)" />
+                </label>
+                <label class="md-color" title="地图渐变终点颜色">止
+                  <input type="color" :value="gradientColorAt(1)" @input="setGradientStop(1, $event.target.value)" />
+                </label>
+                <button type="button" class="md-fbtn" :class="{ on: !state.mapGradientColors }" title="地图渐变色跟随主题色（c4 → 底色 → c7）" @click="state.mapGradientColors = null">跟随主题</button>
+                <button type="button" class="md-fbtn" title="快速设置 黄 → 蓝 渐变" @click="state.mapGradientColors = ['#f7d94c', '#2f6fe4']">黄 → 蓝</button>
+                <button type="button" class="md-fbtn" title="快速设置 青 → 紫 渐变" @click="state.mapGradientColors = ['#4fe0ff', '#7a5af8']">青 → 紫</button>
+              </template>
+              <span class="md-flabel" style="font-weight:500;color:#93a1af;">{{ state.mapGradient === false ? '单色底色' : (state.mapGradientColors ? '自定义渐变色' : '主题渐变（c4 → 底色 → c7）') }}</span>
             </div>
           </div>
           <div class="md-pcard md-pcard--wide">
@@ -297,6 +373,7 @@
 </template>
 
 <script>
+import { toHex6 } from '../utils/color';
 const LABEL_STYLES = [
   { key: 'plain', label: '纯文字' }, { key: 'pill', label: '胶囊' }, { key: 'tech', label: '科技' }
 ];
@@ -336,15 +413,73 @@ const VIEW_PRESETS = [
   { key: 'side', label: '侧视', pitch: 0.85, yaw: 0.55 }
 ];
 const THEME_OPTIONS = [
-  { key: 'techBlue', label: '科技浅蓝' }, { key: 'partyRed', label: '党中央红' }, { key: 'jade', label: '青绿' }
+  { key: 'techBlue', label: '科技浅蓝', dot: 'tech-blue' },
+  { key: 'partyRed', label: '党中央红', dot: 'party-red' },
+  { key: 'jade', label: '青绿', dot: 'jade' }
 ];
+const parseHex = (hex) => {
+  const h = String(hex || '').replace('#', '');
+  const full = h.length === 3 ? h.split('').map((c) => c + c).join('') : h.padEnd(6, '0').slice(0, 6);
+  const n = parseInt(full, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+};
+const mixHex = (a, b, t) => {
+  const A = parseHex(a), B = parseHex(b);
+  const m = A.map((v, i) => Math.round(v + (B[i] - v) * t));
+  return '#' + m.map((v) => v.toString(16).padStart(2, '0')).join('');
+};
+const luminance = (hex) => {
+  const [r, g, b] = parseHex(hex);
+  return 0.299 * r + 0.587 * g + 0.114 * b;
+};
+// 由主色生成整组色阶：浅色主题 c1 最浅 → c9 最深；深色主题（c1 比 c9 暗）反向生成深色面板 + 亮色点缀
+const buildPaletteFromBase = (base, cur) => {
+  const dark = cur && cur.c1 && cur.c9 && luminance(cur.c1) < luminance(cur.c9);
+  if (dark) {
+    return {
+      c1: mixHex(base, '#000000', 0.88), c2: mixHex(base, '#000000', 0.80),
+      c3: mixHex(base, '#000000', 0.68), c4: mixHex(base, '#000000', 0.55),
+      c5: mixHex(base, '#000000', 0.38), c6: base,
+      c7: mixHex(base, '#ffffff', 0.38), c8: mixHex(base, '#000000', 0.12),
+      c9: mixHex(base, '#000000', 0.32)
+    };
+  }
+  return {
+    c1: mixHex(base, '#ffffff', 0.92), c2: mixHex(base, '#ffffff', 0.82),
+    c3: mixHex(base, '#ffffff', 0.68), c4: mixHex(base, '#ffffff', 0.50),
+    c5: mixHex(base, '#ffffff', 0.32), c6: base,
+    c7: mixHex(base, '#000000', 0.12), c8: mixHex(base, '#000000', 0.28),
+    c9: mixHex(base, '#000000', 0.45)
+  };
+};
 
 export default {
   name: 'MapFeaturePanel',
   props: {
     visible: { type: Boolean, default: false },
     state: { type: Object, required: true },
-    textureOptions: { type: Array, default: () => [] }
+    textureOptions: { type: Array, default: () => [] },
+    /** 板块着色默认色阶（未自定义时显示的色组，如主题 c3 → c5 → c7 → c9） */
+    regionScaleDefault: { type: Array, default: () => ['#d7efff', '#a3d8ff', '#84ccff', '#4f9de0'] },
+    /** 当前主题色阶（用于地图渐变默认起止色显示） */
+    palette: { type: Object, default: null }
+  },
+  computed: {
+    regionScaleSwatches() {
+      const cur = this.state.regionColorScale;
+      if (Array.isArray(cur) && cur.length) return cur;
+      const def = Array.isArray(this.regionScaleDefault) ? this.regionScaleDefault : [];
+      return def.length ? def : ['#d7efff', '#a3d8ff', '#84ccff', '#4f9de0'];
+    },
+    baseColorHex() {
+      if (this.state.baseColor) return toHex6(this.state.baseColor, '#102a36');
+      const p = this.palette || {};
+      return toHex6(mixHex(p.c9 || '#0a7a66', '#041018', 0.55), '#102a36');
+    },
+    customDotStyle() {
+      const p = this.state.customPalette || {};
+      return { background: `linear-gradient(135deg, ${p.c3 || '#c7e7ff'}, ${p.c7 || '#4f9de0'})` };
+    }
   },
   data() {
     return {
@@ -364,6 +499,30 @@ export default {
   },
   methods: {
     close() { this.$emit('close'); },
+    toHex6(c) { return toHex6(c, '#ffffff'); },
+    gradientColorAt(i) {
+      const cur = this.state.mapGradientColors;
+      if (Array.isArray(cur) && cur.length >= 2) return toHex6(cur[Math.min(i, cur.length - 1)]);
+      const p = this.palette || {};
+      if (i === 0) return toHex6(p.c4, '#d3eaff');
+      return toHex6(p.c7, '#6fbdf5');
+    },
+    setGradientStop(i, val) {
+      const cur = Array.isArray(this.state.mapGradientColors) && this.state.mapGradientColors.length >= 2
+        ? this.state.mapGradientColors.slice()
+        : [this.gradientColorAt(0), this.gradientColorAt(1)];
+      cur[i] = val;
+      this.state.mapGradientColors = cur;
+    },
+    applyCustomBase(val) {
+      const next = buildPaletteFromBase(val, this.state.customPalette);
+      this.state.customPalette = next;
+    },
+    setRegionScaleColor(index, val) {
+      const base = this.regionScaleSwatches.slice();
+      base[index] = val;
+      this.state.regionColorScale = base;
+    },
     toggleRegionAux() {
       const rt = this.state.regionText;
       rt.auxText = rt.auxText ? '' : '所在区域';
@@ -396,7 +555,7 @@ export default {
 <style>
 .map-feature-mask {
   position: fixed; inset: 0; z-index: 4000; display: flex; align-items: center; justify-content: center;
-  padding: 24px; background: rgba(12, 28, 42, .42); backdrop-filter: blur(2px); box-sizing: border-box;
+  padding: 24px; background: rgba(12, 28, 42, .46); box-sizing: border-box;
 }
 .mf-panel {
   width: min(980px, 100%); max-height: 88vh; display: flex; flex-direction: column;

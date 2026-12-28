@@ -5,6 +5,7 @@ import Stress from './pages/Stress.vue';
 import SkinGallery from './pages/SkinGallery.vue';
 import MapDemo from './pages/MapDemo.vue';
 import MapScreen from './pages/MapScreen.vue';
+import MapBoard from './pages/MapBoard.vue';
 import OrgGraphDemo from './pages/OrgGraphDemo.vue';
 import OrgGraphStress from './pages/OrgGraphStress.vue';
 
@@ -42,6 +43,10 @@ export default createRouter({
     // 数据大屏示例：复刻「广东省数据可视化平台」
 
     { path: '/map-3d/screen', name: 'map-3d-screen', component: MapScreen },
+
+    // 双高院校地图案例：参考双高平台 /#/admin/board
+
+    { path: '/map-3d/board', name: 'map-3d-board', component: MapBoard },
     // 压测同样分两种模式，路由预设 layoutMode
     { path: '/stress', redirect: '/stress/fixed' },
     { path: '/stress/fixed', name: 'stress-fixed', component: Stress, props: { layoutMode: 'fixed' } },

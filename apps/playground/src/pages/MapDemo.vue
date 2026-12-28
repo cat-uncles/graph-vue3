@@ -5,6 +5,8 @@
       :visible="featureOpen"
       :state="panelState"
       :texture-options="TEXTURE_OPTIONS"
+      :region-scale-default="regionScaleDefault"
+      :palette="basePalette"
       @close="featureOpen = false"
       @refresh="refreshMap"
       @angle-change="onViewAngleChange"
@@ -64,6 +66,17 @@
         :show-tooltip="showTooltip"
         :lift-on-hover="liftOnHover"
         :region-data="activeRegionData"
+        :region-color-scale="activeRegionColorScale"
+        :map-gradient="mapGradient"
+        :map-gradient-colors="mapGradientColors"
+        :inner-wall="innerWall"
+        :base-color="baseColor"
+        :region-border-color="regionBorderColor"
+        :lift-border-color="liftBorderColor"
+        :show-base="showBase"
+        :base-opacity="baseOpacity"
+        :map-reveal-instant="mapRevealInstant"
+        :map-only-instant="mapOnlyInstant"
         :drillable-adcodes="ds.drillableAdcodes"
         :drillable-levels="ds.drillableLevels"
         marker-unit-name="双高院校"
@@ -73,7 +86,7 @@
       />
 
       <!-- 右上角工具条：缩放 + 平移 / 旋转分段切换 + 聚焦 / 复位 -->
-      <div class="md-tools" role="toolbar" aria-label="地图控制" title="地图控制：缩放 / 平移旋转 / 聚焦 / 复位 / 刷新">
+      <div class="md-tools" :class="{ 'is-fixed': toolbarFollowTheme === false }" role="toolbar" aria-label="地图控制" title="地图控制：缩放 / 平移旋转 / 聚焦 / 复位 / 刷新">
         <div class="md-zoom" role="group" aria-label="缩放">
           <button type="button" class="md-tool" aria-label="缩小" title="缩小" @click="zoomBy(-10)">−</button>
           <button type="button" class="md-tool md-pct" aria-label="恢复 100%" title="恢复缩放 100%" @click="setZoom(100)">{{ zoomPct }}%</button>
@@ -380,6 +393,25 @@
                 </tr>
               </tbody>
             </table>
+            <h3>数据格式</h3>
+            <table>
+              <thead><tr><th>数据</th><th>格式</th><th>字段说明 / 定位规则</th></tr></thead>
+              <tbody>
+                <tr v-for="r in API_DATA" :key="r[0]">
+                  <td><b>{{ r[0] }}</b></td><td class="mono" style="white-space:normal">{{ r[1] }}</td><td>{{ r[2] }}</td>
+                </tr>
+              </tbody>
+            </table>
+            <h3>传参示例</h3>
+            <div v-for="ex in API_EXAMPLES" :key="ex.title" class="md-ex">
+              <b>{{ ex.title }}</b>
+              <pre class="md-code">{{ ex.code }}</pre>
+            </div>
+            <h3>进场顺序（默认严格串行）</h3>
+            <ol class="md-order">
+              <li v-for="(o, i) in API_ORDER" :key="i">{{ o }}</li>
+            </ol>
+            <p class="md-note">默认按以上 1 → 2 → 3 → 4 顺序播放（<code>mapRevealInstant: false</code> 且 <code>mapOnlyInstant: false</code>，地图淡入）；功能面板「快速入场」（<code>mapRevealInstant: true</code>）跳过前奏，地图 / 背景 / 罗盘立即呈现，光柱 / 标签 / 飞线快速依次出场；功能面板「纯地图快入场」（<code>mapOnlyInstant: true</code>）仅地图本体立即出现（不淡入），静态背景 / 罗盘 / 光柱 / 标记 / 标签 / 飞线 / 动态背景仍按顺序依次入场。</p>
             <h3>事件</h3>
             <table>
               <thead><tr><th>事件</th><th>参数</th><th>说明</th></tr></thead>
@@ -446,6 +478,7 @@ import RegionMap3D from '@graph/map-3d';
 import { DATASETS } from './mapDemoDatasets';
 import MapFeaturePanel from '../components/MapFeaturePanel.vue';
 import { regionEnglishName } from '../utils/regionEnglish';
+import { applyPaletteAlpha, applyColorsAlpha } from '../utils/color';
 
 const VIEW_PRESETS = [
   { key: 'default', label: '默认', pitch: 0.92, yaw: 0 },
@@ -462,9 +495,15 @@ const EXPORT_SHEETS = [
   { key: 'regions', label: '板块数据', unit: '条' },
   { key: 'styles', label: '样式配置', unit: '项' }
 ];
+const API_ORDER = [
+  '地图淡入（560ms）→ 静态背景展开淡入 → 环形样式（罗盘）缩放 / 旋转收束',
+  '板块文字与光柱依次生长',
+  '标记点 / 扩散点弹出 → 光柱标签弹出 → 轨迹飞线绘制',
+  '最后动态背景淡入'
+];
 const API_FEATURES = [
   ['多级下钻', '点击可下钻板块经 mapLoader 校验后进入下一级（省 → 市 → 区县），左上角返回上一级；下钻 / 切换地图时 tooltip 与已选择状态立即清除'],
-  ['分层出场动画', '严格串行：地图 → 静态背景（展开淡入）→ 环形样式（缩放 / 淡入 / 旋转收束）→ 板块文字 → 光柱 → 标记点 / 扩散点 → 柱状图文字 → 轨迹飞线 → 动态背景最后淡入'],
+  ['分层出场动画（进场顺序）', '默认严格串行（mapRevealInstant=false）：1. 地图淡入（560ms）→ 静态背景展开淡入 → 环形样式（罗盘）缩放 / 旋转收束；2. 板块文字与光柱依次生长；3. 标记点 / 扩散点弹出 → 光柱标签弹出 → 轨迹飞线绘制；4. 最后动态背景淡入。功能面板「快速入场」（mapRevealInstant=true）跳过前奏快速入场；「纯地图快入场」（mapOnlyInstant=true）仅地图本体不淡入立即出现，其余图层仍按顺序依次入场'],
   ['光柱样式', '光束（beam）/ 星尘光柱（stardust，动态上升星尘）/ 光锥（cone，发光体呼吸光晕）；支持 pillarSize 统一大小'],
   ['柱状图文字标签', '三种样式：胶囊 pill / 科技框 tech（切角 + 霓虹描边）/ 气泡 pointer；按分组颜色区分，支持文字大小与各卡片独立样式'],
   ['标记点样式', '光点 dot / 图钉 pin / 图片标记 image；标记点文字支持纯文字 / 胶囊 / 科技三样式，按标记颜色区分'],
@@ -477,13 +516,13 @@ const API_FEATURES = [
   ['环形样式', '科技罗盘 hud（分段粗弧主环 + 副弧 + 点阵弧 + 刻度弧 + 轨道亮弧 + 四向发光箭头 + N/E/S/W 纯文字，出场缩放旋转过渡）/ 旋转光环 rotate / 无 none'],
   ['边界流光', '流光 flow / 呼吸 breath / 虚线 dash / 无 none，支持 edgeGlowSize 大小控制'],
   ['图例（分组筛显）', '右下角图例按当前已开启图层显示对应分组：柱状图 6 组、标记点 6 组、扩散点 6 组、轨迹飞线 6 组；按分组颜色区分，点击任意图例项单独隐藏 / 显示该分组'],
-  ['主题色与统一尺寸', '科技浅蓝 / 党中央红主题实时切换；背景与环形 decorSize、标记点 markerSize、扩散点 rippleSize、柱状图 pillarSize、飞线 flyLineSize、边流光 edgeGlowSize、文字 textSize 均可动态调节'],
+  ['主题色与颜色组', '科技浅蓝 / 党中央红 / 青绿预设实时切换，支持自定义主题色（选一个主色自动生成整组明暗色阶）与主题色透明度调节（0%~100% 透明度同时作用于地图面色 / 侧墙 / 悬停 / 阴影 / 背景与组件样式）；板块着色色阶（regionColorScale）支持自定义色组 / 跟随主题；地图顶面支持主题渐变色（c4 → 底色 → c7）可开关；支持内部板块分界线「围墙效果」开关（开启为分界线向下挤出立体侧壁，关闭为原先纯顶面分界线）；地图底部深色底座颜色支持自定义 / 跟随主题；工具栏可切换是否跟随主题；背景与环形 decorSize、标记点 markerSize、扩散点 rippleSize、柱状图 pillarSize、飞线 flyLineSize、边流光 edgeGlowSize、文字 textSize 均可动态调节'],
   ['当前区域文字', '左下角「当前区域」胶囊 + 大号区域名支持显隐、大小（0.5 ~ 3×）、颜色控制（默认跟随主题色，可选色动态生效）'],
   ['导出功能', '导出弹窗参考径向关系图谱：左侧勾选导出内容（光柱 / 标记点 / 扩散点 / 轨迹飞线 / 板块数据 / 样式配置），支持 PNG 图片（1×/2×/3× 清晰度）、Excel (.xlsx) 多工作表、JSON 数据快照'],
   ['导入功能', '独立导入弹窗：支持 JSON 数据快照与 Excel (.xlsx) 工作簿，解析后预览数量并替换当前数据，可选同时应用样式配置'],
   ['导入模板', '提供 Excel / JSON 导入模板下载；Excel 模板含「填写说明」工作表，JSON 模板含 _说明 字段，导入弹窗内也有折叠填写说明'],
   ['全屏', '右上角工具条「全屏 / 退出全屏」使用浏览器 Fullscreen API 全屏地图卡片，自动触发画布尺寸重算'],
-  ['功能开关面板', '底部居中悬浮「功能开关」按钮打开弹窗面板，按图层 / 交互 / 背景与环形 / 各样式 / 文字 / 贴图 / 主题色分类收纳全部控制'],
+  ['功能开关面板', '底部居中悬浮「功能开关」按钮打开弹窗面板，按图层 / 交互 / 背景与环形 / 各样式 / 文字 / 贴图 / 主题色分类收纳全部控制；主题色卡片支持预设与自定义主色（选主色自动生成整组色阶）与工具栏是否跟随主题切换，图层卡片支持板块着色色阶自定义色组'],
   ['快捷键 / 交互', '左键拖动平移（不限范围）、右键或 Shift + 左键旋转、Shift + 方向键旋转 / 俯仰、滚轮缩放、点击空白清除选择']
 ];
 const API_SHORTCUTS = [
@@ -501,10 +540,121 @@ const API_SHORTCUTS = [
   ['导入按钮', '打开导入弹窗（JSON 数据快照 / Excel .xlsx）'],
   ['全屏按钮', '地图区域进入 / 退出浏览器全屏']
 ];
+const API_DATA = [
+  ['光柱 points', '{ lng?, lat?, longitude?, latitude?, value?: [lng, lat, progress?], progress?, label?, short?, shortName?, name?, group?, color?, colorLight?, isNat?, national?, type?, tipLines?, tipLine?, tipHint?, payload? }', '坐标：lng/lat（或 longitude/latitude，或 value:[lng,lat,progress]），经度在前、纬度在后（WGS84 十进制度）。未传 / 非法 / [0,0] 坐标时自动兜底：优先按 adcode / region / name 匹配当前地图板块，放在板块视觉中心（多个无坐标项在板块内环形错开）；匹配不到时按数组序号轮流分配板块，仍会正常显示在地图上。progress 范围 0~100（超出截断），决定柱高与标签百分比；标签文本依次取 label → short → shortName → name；color / colorLight 缺省时按 isNat 使用主题色（isNat 也可由 national 或 type:"国家级" 推导）；group 用于图例分组 / hiddenGroups / stats 统计；tipLines 为字符串数组（或 tipLine 单条）；payload 在点击 select 时原样回传（缺省回传整个原始对象）。'],
+  ['标记点 / 扩散点 markers', '{ type?: "dot" | "image" | "ripple", style?, lng?, lat?, longitude?, latitude?, value?: [lng, lat], name?, label?, color?, size?, image? | icon? | url?, duration?, group?, tipLines?, tipLine?, tipHint?, payload? }', 'type 缺省 dot（普通标记点），image 为图片标记，ripple 为扩散点；坐标格式与光柱一致（lng/lat 或 longitude/latitude 或 value:[lng,lat]）；未传 / 非法 / [0,0] 坐标时同样走板块匹配 / 序号兜底，在板块内正常显示。size：普通点直径 px / 图片标记高度 px（支持 [w,h]）/ 扩散点最大扩散半径（世界单位，默认 9）；duration 为扩散点单次周期 ms（默认 2200）；image/icon/url 为图片地址；style 可逐项指定（dot: halo/pin/ring；image: plain/circle/square；ripple: wave/radar/pulse）；group 同图例联动；tipLines / tipHint / payload 同光柱。'],
+  ['轨迹飞线 flyLines', '{ from: [lng, lat] | { lng, lat }, to: [lng, lat] | { lng, lat }, color?, width?, height?, speed?, tail?, phase?, style?, group?, payload? }', 'from / to 必须是经纬度（数组 [lng,lat] 或对象 {lng,lat}）；两个端点都落在当前地图板块内才会绘制（下钻后自动只保留区域内的飞线）；from / to 未传或坐标无效时按序号兜底到不同板块视觉中心，仍可正常绘制。height 弧高（世界单位，缺省按两点距离取 8~32），width 线宽（默认 2.2），speed 流光速度（默认 0.28），tail 拖尾占比（默认 0.24），phase 错开动画相位，style 可覆盖全局 flyLineStyle，group 用于图例 / hiddenGroups，payload 点击时回传。'],
+  ['板块数据 regionData', '[{ adcode?, name?, value?, color?, label?, unit? }]', '按 adcode 优先、其次 name 匹配当前地图板块（支持原始名或精简显示名）。value 数值按全部数据的 min~max 归一化映射到 regionColorScale（默认主题色阶 c3 → c5 → c7 → c9）；color 直接指定板块颜色且优先于 value；label / unit 显示在悬停提示中（未传 label 显示「数值」）。'],
+  ['下钻路径 path / mapLoader', 'path: [{ adcode, name }]；mapLoader(adcode) => Promise<{ geo: FeatureCollection, outline?: FeatureCollection } | null>', 'path 最后一项为当前地图，点击可下钻板块时自动追加层级；mapLoader 返回当前层级 GeoJSON 与可选统一外轮廓 outline；返回 null 表示该板块不可下钻。'],
+  ['坐标投影与定位规则（为什么光柱在这个位置）', '经纬度 → 地图平面 → 屏幕坐标', '① 取当前地图 GeoJSON 所有板块经纬度包围盒，中心为中点；经度按 cos(中心纬度) 修正（等距圆柱投影，避免横向拉伸）；统一比例 k = 116 / max(经度跨度×cos, 纬度跨度)，映射到世界平面：x=(lng-中心经度)×cos×k，z=-(lat-中心纬度)×k（正北朝屏幕上方）。② 每帧按 yaw 绕 Y 轴、pitch 绕 X 轴旋转 + 正交投影，再经 fitView 自动适配与缩放 / 平移；光柱落点固定在地图顶面高度（DEPTH=5.4 世界单位，悬停抬升板块时随板块顶面一起抬高）。③ 点必须落在当前地图板块多边形内才保留：下钻到市 / 区县后，区域外的光柱 / 标记 / 扩散点自动过滤；飞线要求两个端点都在区域内。④ 光柱防重叠：原始距离 < 4.6 世界单位（约 27px）的光柱会自动成簇，围绕簇心在各自原所属板块内散开（半径 2.2~5.2 世界单位），绝不跨板块；悬停统计与板块归属仍按原始经纬度计算，所以密集处光柱会偏离经纬度原点，孤立光柱则严格位于投影点。⑤ 柱高 = (23 + clamp(progress,0,100) × 0.22) × pillarSize 世界单位，标签位于柱顶上方 1.2 世界单位处。⑥ 标记点 / 扩散点不做散开处理，直接锚定在经纬度投影点（同样按当前地图范围过滤）。'],
+  ['地图坐标约定', 'WGS84 十进制度', '所有经纬度均为经度在前、纬度在后（如 [113.28, 23.13]）；经度越大越靠右，纬度越大越靠上（世界 z 轴取负）；下钻 / 切换地图后会按新地图的包围盒重新投影，同一经纬度在新层级的屏幕位置会变化。']
+];
+const API_EXAMPLES = [
+  {
+    title: '1. 光柱 points（经纬度定位、进度决定柱高、分组与颜色）',
+    code: `<region-map-3d :points="points" :hidden-groups="hiddenGroups" />
+const points = [
+  {
+    lng: 113.2806, lat: 23.1252,          // 经度在前、纬度在后（WGS84），也可用 longitude/latitude
+    progress: 88,                         // 0 ~ 100，决定柱高与标签百分比
+    label: '广州', name: '广州 · 天河',   // 标签取 label，悬停标题取 name
+    group: 'undergrad',                   // 图例分组 key（与 hiddenGroups / stats.groups 联动）
+    color: '#0a6f5d', colorLight: '#37cbae', // 不传则按 isNat 取主题色
+    isNat: true,                          // 也可写 national: true 或 type: '国家级'
+    tipLines: ['本科院校 · 任务完成率 88%'],
+    tipHint: '点击查看详情',
+    payload: { id: 1, name: '广州 · 天河' },
+  },
+  // 数组写法：value = [经度, 纬度, 进度]
+  { value: [114.0859, 22.547, 72], name: '深圳 · 南山', label: '深圳', group: 'vocational' },
+  // 不传经纬度：优先按 name/region/adcode 匹配板块，否则按序号分配到板块视觉中心，仍正常显示
+  { name: '佛山', label: '佛山', progress: 65, group: 'secondary' },
+];
+// hiddenGroups 传分组 key 数组可隐藏对应分组；图例点击会更新它
+const hiddenGroups = ['secondary'];`
+  },
+  {
+    title: '2. 标记点 / 图片标记 / 扩散点 markers',
+    code: `<region-map-3d :markers="markers" marker-style="dot" ripple-style="wave" />
+const markers = [
+  // 普通标记点（type 缺省 dot；style = halo / pin / ring）
+  { type: 'dot', style: 'pin', lng: 113.28, lat: 23.13, label: '广州', color: '#2f6fe4',
+    size: 14, group: 'undergrad', tipLines: ['普通标记点'], tipHint: '点击查看', payload: { id: 1 } },
+  // 图片标记（type:'image'；style = plain / circle / square；size 为高度 px，或 [宽, 高]）
+  { type: 'image', style: 'circle', value: [113.554, 22.225], image: '/map3d/markers/campus-badge.svg',
+    size: 36, label: '横琴', color: '#b23a6b', group: 'base', tipLines: ['图片标记'] },
+  // 扩散点（type:'ripple'；style = wave / radar / pulse；size 为最大扩散半径，duration 为周期 ms）
+  { type: 'ripple', style: 'wave', lng: 114.4376, lat: 23.0974, label: '惠州', color: '#2f6fe4',
+    size: 11, duration: 2200, group: 'vocational', tipLines: ['扩散点'] },
+];`
+  },
+  {
+    title: '3. 轨迹飞线 flyLines（两端坐标都在当前地图内才绘制）',
+    code: `<region-map-3d :fly-lines="flyLines" fly-line-style="comet" />
+const flyLines = [
+  {
+    from: [113.2806, 23.1252],            // 起点 [经度, 纬度] 或 { lng, lat }
+    to: [114.0859, 22.547],               // 终点；两端都必须落在当前地图板块内
+    color: '#0a6f5d',
+    width: 2.2,                           // 线宽（默认 2.2）
+    height: 14,                           // 弧高世界单位（不传按距离取 8 ~ 32）
+    speed: 0.3,                           // 流光速度（默认 0.28）
+    tail: 0.24,                           // 拖尾占比（默认 0.24）
+    phase: 0.1,                           // 动画相位（错开多条线）
+    style: 'comet',                       // comet / dash / pulse / plane / double（可省略跟随全局）
+    group: 'fly-gz',                      // 图例分组
+    payload: { id: 1 },
+  },
+  { from: { lng: 113.2806, lat: 23.1252 }, to: { lng: 110.365, lat: 21.2749 }, color: '#7a5af8', style: 'plane' },
+];`
+  },
+  {
+    title: '4. 板块数据 regionData + 色阶 regionColorScale（板块着色）',
+    code: `<region-map-3d
+  :region-data="regionData"
+  :region-color-scale="['#e0f3ff', '#1677ff', '#003a8c']"
+/>
+const regionData = [
+  { adcode: '440100', name: '广州市', value: 92, label: '任务完成率', unit: '%' }, // value 按 min~max 映射色阶
+  { name: '深圳市', value: 86, label: '任务完成率', unit: '%' },                  // 无 adcode 时按 name 匹配
+  { name: '佛山市', color: '#2f6fe4' },                                          // color 直接指定颜色，优先于 value
+];
+// regionColorScale 不传时默认使用主题色阶 c3 → c5 → c7 → c9；功能面板「板块色阶」也可动态调整`
+  },
+  {
+    title: '5. 下钻路径 path 与 mapLoader',
+    code: `<region-map-3d :path.sync="drillPath" :map-loader="loadMapData" @update:path="drillPath = $event" />
+const drillPath = [{ adcode: '440000', name: '广东省' }]; // 最后一项为当前地图
+const loadMapData = async (adcode) => {
+  const [geo, outline] = await Promise.all([
+    fetch('/map3d/cities/' + adcode + '.json').then((r) => (r.ok ? r.json() : null)),
+    fetch('/map3d/outline/' + adcode + '.json').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+  ]);
+  if (!geo) return null;              // 返回 null 表示该板块不可下钻
+  return { geo, outline };            // geo: FeatureCollection；outline 为可选统一外轮廓
+};`
+  },
+  {
+    title: '6. 主题色 palette / 地图渐变 mapGradientColors / 工具栏',
+    code: `<region-map-3d
+  :palette="palette"
+  :map-gradient="true"
+  :map-gradient-colors="['#f7d94c', '#2f6fe4']"
+/>
+// 主题色阶 c1..c9（不传时读取 CSS 变量 --td-brand-color-1..9）
+const palette = {
+  c1: '#f5fbff', c2: '#eaf6ff', c3: '#d7efff', c4: '#bfe4ff', c5: '#a3d8ff',
+  c6: '#84ccff', c7: '#6fbdf5', c8: '#5faeee', c9: '#4f9de0',
+};
+// 支持透明度：c5/c6 可用 rgba(132, 204, 255, 0.45) 或 #84ccff73，也可写 transparent
+// 地图顶面渐变：不传 mapGradientColors 时使用主题渐变（c4 → 底色 → c7）；传入 2 个及以上颜色则按顺序自定义渐变
+// 关掉地图渐变：:map-gradient="false"（使用单色底色）`
+  }
+];
 const API_PROPS = [
   ['path', 'Array', '[]', '下钻路径栈，最后一项为当前地图：{ adcode, name }'],
   ['mapLoader', 'Function', '必填', '(adcode) => Promise<{ geo, outline? } | null>；返回 null 表示不可下钻'],
-  ['points', 'Array', '[]', '光柱数据：{ lng, lat, progress, label, name, group, color, colorLight, isNat, tipLines, tipHint, payload }，也兼容 value:[lng,lat,progress]'],
+  ['points', 'Array', '[]', '光柱数据：{ lng, lat, progress, label, name, group, color, colorLight, isNat, tipLines, tipHint, payload }，也兼容 longitude/latitude 与 value:[lng,lat,progress]；完整字段与坐标定位规则见下方「数据格式」'],
   ['nameFormatter', 'Function', 'null', '板块名称格式化（默认自动精简自治州 / 自治县名称）'],
   ['markerUnitName', 'String', '双高院校', '院校统计单位名（用于悬停提示）'],
   ['rotateMode', 'Boolean', 'false', 'true 时左键拖动旋转视角；默认左键平移（右键 / Shift 始终可旋转）'],
@@ -518,7 +668,17 @@ const API_PROPS = [
   ['showTooltip', 'Boolean', 'true', '是否显示悬停提示 tooltip（关闭后悬停不弹提示，仍可点击光柱 / 标记 / 板块下钻）'],
   ['liftOnHover', 'Boolean', 'true', '悬停板块时是否抬升浮起（关闭后板块保持贴地，仍可悬停高亮 / 点击下钻）'],
   ['regionData', 'Array', '[]', '板块数据（用于板块着色）：[{ adcode?, name?, value?, color?, label?, unit? }]；value 按最小/最大值映射色阶，color 可直接指定颜色，两者可混用；悬停板块提示同时显示 label: value+unit；可通过导出 JSON / Excel 的「板块数据」表导入还原'],
-  ['regionColorScale', 'Array', 'null', '板块数值色阶（颜色数组，低→高渐变）；不传时使用主题色阶 c3 → c5 → c7 → c9'],
+  ['regionColorScale', 'Array', 'null', '板块数值色阶（颜色数组，低→高渐变）；不传时使用主题色阶 c3 → c5 → c7 → c9；功能面板「板块色阶」可动态调整色组或恢复跟随主题'],
+  ['mapGradient', 'Boolean', 'true', '地图顶面渐变色：true 使用渐变色，false 为单色底色；功能面板「主题色 → 地图渐变」可切换'],
+  ['mapGradientColors', 'Array', 'null', "自定义地图顶面渐变色组（如 ['#f7d94c', '#2f6fe4'] 黄→蓝，2 个及以上颜色均匀分布）；不传时使用主题渐变色（c4 → 底色 → c7）；渐变仅作为地图顶面底色，开启板块着色时板块数据颜色仍会叠加显示"],
+  ['innerWall', 'Boolean', 'false', '内部板块分界线围墙效果：true 沿内部共享边界向下挤出立体侧壁（与外围侧墙同一套受光分档，形成立体分块）；false（默认）为原先的纯顶面白色分界线；功能面板「围墙效果」可切换'],
+  ['baseColor', 'String', '', '地图底部深色底座颜色（支持 rgba / #rrggbbaa 透明度）；留空时按主题深色自动推导；功能面板「主题色 → 底座」可自定义或恢复跟随主题'],
+  ['showBase', 'Boolean', 'false', '是否显示地图底部底座；默认 false 为无底座（功能面板「主题色 → 底座 → 显示底座」切换）'],
+  ['baseOpacity', 'Number', '1', '底座整体透明度倍率（0.1 ~ 1，与 baseColor 自身 alpha 相乘）；功能面板「底座 → 透明」滑块可调'],
+  ['mapRevealInstant', 'Boolean', 'false', '快速入场：true 时跳过地图 / 背景 / 罗盘前奏立即呈现并快速依次弹出光柱 / 标签 / 飞线；默认 false 严格按顺序串行出场；功能面板「快速入场」可切换'],
+  ['mapOnlyInstant', 'Boolean', 'false', '纯地图快入场：true 时仅地图本体立即出现（不淡入），静态背景 / 罗盘 / 光柱 / 标记 / 标签 / 飞线 / 动态背景仍按顺序依次入场；默认 false 地图淡入后依次入场；功能面板「纯地图快入场」可切换'],
+  ['regionBorderColor', 'String', '', '地图内部板块分块线颜色（支持 rgba / #rrggbbaa 透明度）；留空为默认白色 rgba(255,255,255,.5)；功能面板「分块线」可自定义或恢复默认白'],
+  ['liftBorderColor', 'String', '', '悬停浮起板块的描边颜色（与分块线分开控制；支持 rgba / #rrggbbaa 透明度）；留空为默认白色 #ffffff；功能面板「浮起线」可自定义或恢复默认白'],
   ['pillarStyle', 'String', 'beam', "光柱样式：'beam' 光束（参考项目原版）| 'stardust' 星尘光柱（细亮白芯 + 底部承接圆环与小涟漪 + 动态上升星尘粒子，无外层阴影/光幕）| 'cone' 光锥（原尖锥：修长立体发光圆锥 + 薄光晕呼吸灯 + 底部圆点与小涟漪）"],
   ['pillarLabelStyle', 'String', 'pill', "柱状图文字标签样式：'pill' 胶囊 | 'tech' 科技框（切角面板 + 霓虹描边）| 'pointer' 气泡（底部小三角）；标签按分组颜色区分"],
   ['pillarLabelColor', 'String', '', '柱状图文字标签主色（留空跟随分组颜色）'],
@@ -555,10 +715,10 @@ const API_PROPS = [
   ['drillableLevels', 'Array | null', 'null', "可下钻的板块 level 白名单；如 ['province', 'city'] 仅省级 / 地市级可下钻（中国地图示例使用）"],
   ['showLoading', 'Boolean', 'false', '是否显示地图加载 loading 遮罩'],
   ['hoverFocus', 'Boolean', 'false', '聚焦模式：鼠标移入板块时只显示当前板块的光柱 / 标记 / 扩散点 / 飞线 / 标签，其它板块淡出并隐藏（独立于 liftOnHover）'],
-  ['palette', 'Object', 'null', '主题色阶覆盖 { c1..c9 }（内置 BRAND_PALETTES：techBlue 科技浅蓝 / partyRed 党中央红 / jade / danxia）；不传时读取 CSS 变量 --td-brand-color-1..9'],
+  ['palette', 'Object', 'null', '主题色阶覆盖 { c1..c9 }（内置 BRAND_PALETTES：techBlue 科技浅蓝 / partyRed 党中央红 / jade / danxia）；不传时读取 CSS 变量 --td-brand-color-1..9；支持带透明度的颜色（rgba() / #rrggbbaa / #rgba / transparent），地图面色、侧墙、悬停、阴影与 DOM 样式都会按透明度渲染；功能面板「主题色」支持预设与自定义色组动态传入'],
   ['mapTexture', 'String | Object', 'null', '地图材质贴图：图片 URL，或 { url | image, bounds, opacity, tileSize, repeat, blend }；bounds:[minLng,minLat,maxLng,maxLat] 按真实地理范围对齐当前地图投影（多级下钻自动裁取），tileSize 为平铺模式'],
-  ['markers', 'Array', '[]', "标记数据：{ type: 'ripple' | 其它（标记点）, style, lng, lat, name, label, color, size, image, duration, group, tipLines, tipHint, payload }；标记点样式由 markerStyle（光点 / 图钉 / 图片标记）统一控制（也兼容逐项 style：dot halo/pin/ring、image plain/circle/square），扩散点由 rippleStyle（wave/radar/pulse）控制"],
-  ['flyLines', 'Array', '[]', '轨迹飞线：{ from, to, color, style, width, height, speed, tail, phase, group, payload }；style 可覆盖全局 flyLineStyle；group 用于图例分组；from/to 支持 [lng,lat] 或 { lng, lat }']
+  ['markers', 'Array', '[]', "标记数据：{ type: 'dot' | 'image' | 'ripple', style, lng, lat, value?, name, label, color, size, image, duration, group, tipLines, tipHint, payload }；type 缺省 dot，ripple 为扩散点，image 为图片标记；标记点样式由 markerStyle（光点 / 图钉 / 图片标记）统一控制（也兼容逐项 style：dot halo/pin/ring、image plain/circle/square），扩散点由 rippleStyle（wave/radar/pulse）控制；完整字段见下方「数据格式」"],
+  ['flyLines', 'Array', '[]', '轨迹飞线：{ from, to, color, style, width, height, speed, tail, phase, group, payload }；style 可覆盖全局 flyLineStyle；group 用于图例分组；from/to 支持 [lng,lat] 或 { lng, lat }，且两端都必须落在当前地图板块内才绘制；完整字段见下方「数据格式」']
 ];
 const API_EVENTS = [
   ['update:path', 'path: Array', '点击可下钻板块时追加层级；Vue 2 用 :path.sync，Vue 3 用 v-model:path'],
@@ -759,6 +919,20 @@ export default {
       zoomPct: 100,
       selected: null,
       theme: 'techBlue',
+      customPalette: { ...BRAND_PALETTES.techBlue },
+      themeAlpha: 1,
+      regionColorScale: null,
+      toolbarFollowTheme: true,
+      mapGradient: true,
+      mapGradientColors: null,
+      innerWall: false,
+      baseColor: '',
+      showBase: false,
+      baseOpacity: 1,
+      mapRevealInstant: false,
+      mapOnlyInstant: false,
+      regionBorderColor: '',
+      liftBorderColor: '',
       apiOpen: false,
       featureOpen: false,
       exportOpen: false,
@@ -777,16 +951,19 @@ export default {
       isFullscreen: false,
       customRegionData: null,
       API_PROPS,
+      API_DATA,
+      API_EXAMPLES,
       API_EVENTS,
       API_METHODS,
       API_SHORTCUTS,
-      API_FEATURES
+      API_FEATURES,
+      API_ORDER
     };
   },
   computed: {
     panelState() {
       const obj = {};
-      const keys = ['backgroundStyle','compassStyle','decorSize','dynamicBgSize','edgeGlowSize','edgeGlowStyle','flyLineSize','flyLineStyle','hoverFocus','liftOnHover','markerLabelStyle','markerSize','markerStyle','pillarLabelColor','pillarLabelLight','pillarLabelStyle','pillarSize','pillarStyle','regionLabelStyle','rippleLabelStyle','rippleSize','rippleStyle','showFlyLines','showLegend','showMarkerLabels','showMarkers','showPillarLabels','showPillars','showRegionColors','showRegionLabels','showRippleLabels','showRipples','showTooltip','staticBackgroundStyle','staticBgSize','texMode','textColor','textSize','textStrokeColor','theme','viewPitch','viewPreset','viewYaw','regionText'];
+      const keys = ['backgroundStyle','compassStyle','customPalette','decorSize','dynamicBgSize','edgeGlowSize','edgeGlowStyle','flyLineSize','flyLineStyle','hoverFocus','liftOnHover','markerLabelStyle','markerSize','markerStyle','pillarLabelColor','pillarLabelLight','pillarLabelStyle','pillarSize','pillarStyle','regionColorScale','regionLabelStyle','rippleLabelStyle','rippleSize','rippleStyle','showFlyLines','showLegend','showMarkerLabels','showMarkers','showPillarLabels','showPillars','showRegionColors','showRegionLabels','showRippleLabels','showRipples','showTooltip','staticBackgroundStyle','staticBgSize','texMode','textColor','textSize','textStrokeColor','theme','themeAlpha','toolbarFollowTheme','mapGradient','mapGradientColors','innerWall','baseColor','showBase','baseOpacity','mapRevealInstant','mapOnlyInstant','regionBorderColor','liftBorderColor','viewPitch','viewPreset','viewYaw','regionText'];
       keys.forEach((k) => Object.defineProperty(obj, k, {
         enumerable: true,
         get: () => (k === 'regionText' ? this.regionTextState : this[k]),
@@ -846,8 +1023,19 @@ export default {
         '--rt-shadow-blur': `${Number(c.shadowBlur ?? 12)}px`
       };
     },
-    palette() {
+    basePalette() {
+      if (this.theme === 'custom') return { ...this.customPalette };
       return BRAND_PALETTES[this.theme] || BRAND_PALETTES.techBlue;
+    },
+    palette() {
+      return applyPaletteAlpha(this.basePalette, this.themeAlpha);
+    },
+    activeRegionColorScale() {
+      return Array.isArray(this.regionColorScale) ? applyColorsAlpha(this.regionColorScale, this.themeAlpha) : null;
+    },
+    regionScaleDefault() {
+      const p = this.basePalette;
+      return [p.c3, p.c5, p.c7, p.c9];
     },
     mapTexture() {
       const cfg = this.TEXTURE_OPTIONS.find((t) => t.key === this.texMode);
@@ -860,7 +1048,8 @@ export default {
       };
     },
     themeVars() {
-      const c = this.palette;
+      // 主题透明度 / 自定义地图渐变只作用于地图，工具栏、当前区域文字等界面样式保持不透明
+      const c = this.basePalette;
       return {
         '--md-brand-1': c.c1, '--md-brand-2': c.c2, '--md-brand-3': c.c3,
         '--md-brand-4': c.c4, '--md-brand-5': c.c5, '--md-brand-6': c.c6,
@@ -1486,33 +1675,43 @@ export default {
 
 .md-tools {
   position: absolute; right: 14px; top: 12px; z-index: 6; display: flex; align-items: center; gap: 5px;
-  padding: 5px; border-radius: 14px; background: rgba(255, 255, 255, .94);
-  border: 1px solid rgba(255, 255, 255, .95);
-  box-shadow: 0 10px 26px -14px rgba(16, 24, 40, .35), inset 0 1px 0 #fff;
+  padding: 5px; border-radius: 14px;
+  background: color-mix(in srgb, var(--md-brand-6, #84ccff) 16%, color-mix(in srgb, var(--md-brand-1, #f5fbff) 72%, #fff));
+  border: 1px solid color-mix(in srgb, var(--md-brand-5, #a3d8ff) 52%, #fff);
+  box-shadow: 0 10px 26px -14px color-mix(in srgb, var(--md-brand-8, #5faeee) 42%, rgba(16, 24, 40, .35)), inset 0 1px 0 #fff;
   backdrop-filter: blur(10px);
+}
+/* 工具栏不跟随主题：固定默认配色（科技浅蓝），不受当前主题色影响 */
+.md-tools.is-fixed {
+  --md-brand-1: #f5fbff; --md-brand-2: #eaf6ff; --md-brand-3: #d7efff;
+  --md-brand-4: #bfe4ff; --md-brand-5: #a3d8ff; --md-brand-6: #84ccff;
+  --md-brand-7: #6fbdf5; --md-brand-8: #5faeee; --md-brand-9: #4f9de0;
+  background: rgba(255, 255, 255, .94);
+  border-color: rgba(255, 255, 255, .95);
+  box-shadow: 0 10px 26px -14px rgba(16, 24, 40, .35), inset 0 1px 0 #fff;
 }
 .md-zoom { display: flex; align-items: center; gap: 2px; }
 .md-tool {
   min-width: 32px; height: 32px; padding: 0 9px; border: none; border-radius: 9px; background: transparent;
   color: var(--md-brand-8, #0e8b74); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; transition: background .15s, color .15s;
 }
-.md-tool:hover { background: var(--md-brand-1, #e9faf5); }
+.md-tool:hover { background: color-mix(in srgb, var(--md-brand-3, #9de8d9) 55%, #fff); }
 .md-tool:disabled { opacity: .4; cursor: default; }
 .md-pct { min-width: 58px; font-variant-numeric: tabular-nums; }
-.md-toggle.on { background: var(--md-brand-6, #84ccff); color: #fff; }
-.md-sep { width: 1px; height: 20px; background: color-mix(in srgb, var(--md-brand-6, #16c2a3) 24%, #e4edef); }
+.md-toggle.on { background: linear-gradient(135deg, var(--md-brand-7, #6fbdf5), var(--md-brand-8, #5faeee)); color: #fff; }
+.md-sep { width: 1px; height: 20px; background: color-mix(in srgb, var(--md-brand-6, #16c2a3) 30%, #e4edef); }
 .md-modes {
   display: flex; align-items: center; gap: 2px; padding: 2px;
-  border-radius: 10px; background: color-mix(in srgb, var(--md-brand-6, #16c2a3) 11%, #eef4f5);
+  border-radius: 10px; background: color-mix(in srgb, var(--md-brand-6, #16c2a3) 15%, #fff);
 }
 .md-mode {
   display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 11px;
-  border: none; border-radius: 8px; background: transparent; color: #4d6b66;
+  border: none; border-radius: 8px; background: transparent; color: color-mix(in srgb, var(--md-brand-8, #0e8b74) 68%, #33495c);
   font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; transition: all .15s;
 }
 .md-mode:hover { color: var(--md-brand-8, #0e8b74); }
 .md-mode.on {
-  background: linear-gradient(135deg, var(--md-brand-6, #84ccff), var(--md-brand-7, #6fbdf5)); color: #fff;
+  background: linear-gradient(135deg, var(--md-brand-7, #6fbdf5), var(--md-brand-8, #5faeee)); color: #fff;
   box-shadow: 0 4px 10px -5px color-mix(in srgb, var(--md-brand-7, #6fbdf5) 80%, transparent), inset 0 1px 0 rgba(255, 255, 255, .25);
 }
 .md-mode-ico { font-size: 12px; line-height: 1; }
@@ -1703,6 +1902,9 @@ export default {
 .md-api-body th { background: #f5f8fc; color: #5a6b7d; font-weight: 700; }
 .md-api-body .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: nowrap; }
 .md-code { margin: 8px 0 0; padding: 12px 14px; border-radius: 10px; background: #132b31; color: #d8f5ef; font-size: 12px; overflow: auto; }
+.md-order { margin: 8px 0 6px; padding-left: 20px; line-height: 1.9; }
+.md-ex { margin-top: 10px; }
+.md-ex > b { font-size: 12.5px; color: #33495c; }
 .md-note { margin: 12px 0 0; color: #6b7a90; font-size: 12.5px; }
 
 /* 当前区域文字：中英文 / 辅助文字 / 样式 / 位置统一配置 */

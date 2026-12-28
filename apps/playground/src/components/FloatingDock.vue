@@ -46,7 +46,8 @@ export default {
         { label: '广东地图', to: '/map-3d' },
         { label: '中国地图', to: '/map-3d/china' },
         { label: '大数据测试', to: '/map-3d/bigdata' },
-        { label: '数据大屏', to: '/map-3d/screen' }
+        { label: '数据大屏', to: '/map-3d/screen' },
+        { label: '双高地图', to: '/map-3d/board' }
       ],
       STRESS_ITEMS: [
         { label: '固定高度', to: '/stress/fixed' },

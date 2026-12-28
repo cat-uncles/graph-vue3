@@ -69,6 +69,16 @@ export function createRegionMap3D(options = {}) {
     drillableLevels: null,
     regionData: [],
     regionColorScale: null,
+    mapGradient: true,
+    mapGradientColors: null,
+    innerWall: false,
+    baseColor: '',
+    showBase: false,
+    baseOpacity: 1,
+    mapRevealInstant: false,
+    mapOnlyInstant: false,
+    regionBorderColor: '',
+    liftBorderColor: '',
     markers: [],
     flyLines: [],
     mapTexture: null,
@@ -104,7 +114,7 @@ export function createRegionMap3D(options = {}) {
  */
 
 const EXTENT = 116
-const DEPTH = 3.4
+const DEPTH = 5.4
 // 板块名称精简：临夏回族自治州→临夏州、肃北蒙古族自治县→肃北县 等
 const shortRegionName = (n) => String(n || '')
   .replace(/(回族自治州|藏族自治州|蒙古族自治州|哈萨克族自治州|自治州)$/, '州')
@@ -117,20 +127,53 @@ const cssVar = (name, fallback) => {
     return getComputedStyle(el).getPropertyValue(name).trim() || fallback
   } catch (e) { return fallback }
 }
-const hexToRgb = (color) => {
-  const s = String(color || '').trim()
-  // 兼容 rgb()/rgba() 与 #hex 两种写法（mixRgb 的输出可再次参与混合）
-  const m = s.match(/^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/i)
-  if (m) return [Math.round(+m[1]), Math.round(+m[2]), Math.round(+m[3])]
-  const h = s.replace('#', '')
-  const full = h.length === 3 ? h.split('').map((c) => c + c).join('') : h
-  const n = parseInt(full || '0a7a66', 16)
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+// 颜色解析：支持 #rgb / #rgba / #rrggbb / #rrggbbaa / rgb() / rgba()（逗号或空格 / alpha），返回 [r,g,b,a]
+const parseCssColor = (color) => {
+  const s = String(color == null ? '' : color).trim()
+  if (!s) return null
+  if (s.toLowerCase() === 'transparent') return [0, 0, 0, 0]
+  const fn = s.match(/^rgba?\(\s*([0-9.]+%?)\s*[,\s]\s*([0-9.]+%?)\s*[,\s]\s*([0-9.]+%?)(?:\s*[,/]\s*([0-9.]+%?))?\s*\)$/i)
+  if (fn) {
+    const ch = (v, max) => v.endsWith('%') ? (Math.max(0, Math.min(100, parseFloat(v))) / 100) * max : Math.max(0, Math.min(max, parseFloat(v)))
+    const r = ch(fn[1], 255), g = ch(fn[2], 255), b = ch(fn[3], 255)
+    let a = 1
+    if (fn[4] != null) a = fn[4].endsWith('%') ? Math.max(0, Math.min(100, parseFloat(fn[4]))) / 100 : Math.max(0, Math.min(1, parseFloat(fn[4])))
+    if (![r, g, b, a].every((v) => Number.isFinite(v))) return null
+    return [Math.round(r), Math.round(g), Math.round(b), a]
+  }
+  if (s[0] === '#') {
+    let h = s.slice(1)
+    if (h.length === 3 || h.length === 4) h = h.split('').map((c) => c + c).join('')
+    if ((h.length !== 6 && h.length !== 8) || !/^[0-9a-f]+$/i.test(h)) return null
+    return [
+      parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16),
+      h.length === 8 ? parseInt(h.slice(6, 8), 16) / 255 : 1
+    ]
+  }
+  return null
 }
+const formatRgba = (r, g, b, a = 1) => {
+  const R = Math.max(0, Math.min(255, Math.round(r)))
+  const G = Math.max(0, Math.min(255, Math.round(g)))
+  const B = Math.max(0, Math.min(255, Math.round(b)))
+  const A = Math.max(0, Math.min(1, a))
+  return A >= 0.999 ? `rgb(${R},${G},${B})` : `rgba(${R},${G},${B},${+A.toFixed(4)})`
+}
+// 将任意颜色统一为 rgb()/rgba() 字符串（保留透明度，Canvas 与 CSS 均可直接使用）
+const normalizeCssColor = (color) => {
+  const p = parseCssColor(color)
+  return p ? formatRgba(p[0], p[1], p[2], p[3]) : String(color == null ? '' : color).trim()
+}
+const hexToRgb = (color) => parseCssColor(color) || [10, 122, 102, 1]
 const mixRgb = (a, b, t) => {
   const A = hexToRgb(a), B = hexToRgb(b)
-  const r = A.map((v, i) => Math.round(v + (B[i] - v) * t))
-  return `rgb(${r[0]},${r[1]},${r[2]})`
+  const u = Math.max(0, Math.min(1, Number.isFinite(t) ? t : 0))
+  return formatRgba(
+    A[0] + (B[0] - A[0]) * u,
+    A[1] + (B[1] - A[1]) * u,
+    A[2] + (B[2] - A[2]) * u,
+    A[3] + (B[3] - A[3]) * u
+  )
 }
 const formatRegionName = (name) => (cfg.nameFormatter ? cfg.nameFormatter(name) : shortRegionName(name))
 const curAdcode = () => String((cfg.path[cfg.path.length - 1] || {}).adcode || '')
@@ -208,12 +251,15 @@ const computeProject = (geo) => {
 
 /* ---------- 状态 ---------- */
 let ctx = null, canvasEl = null, dpr = 1, W = 0, H = 0, animId = 0, ro = null
+// 地面软阴影离屏画布：只保留轮廓外的阴影，避免板块淡化时露出深色填充
+let shadowCanvas = null, shadowCtx = null, shadowCacheKey = ''
 let wallShadeCache = null
 let shapes = [], markersData = [], labelEls = [], particles = []
 let outlineRings = [], outlineSign = [], outlineRadius = 62
 let timelineBase = 0
 // 切换地图 / 仅数据刷新时地图本体立即呈现（不从 0 淡入），避免旧地图 → 空白 → 新地图淡入的闪动
 let mapRevealInstant = false
+let mapOnlyInstant = false
 let buildSeq = 0
 let builtGeoKey = ''
 let curMapAdcode = ''
@@ -266,15 +312,43 @@ let pal = {}
 const view = { cx: 0, cy: 0, scale: 4 }
 
 
+// 光柱标签配色（按分组 / 自定义颜色 / 主题色动态计算，供创建与主题切换时复用）
+const labelColorsOf = (m) => {
+  const labelColor = cfg.pillarLabelColor || m.color || (m.isNat ? pal.c9 : pal.c8)
+  const labelLight = cfg.pillarLabelLight || (cfg.pillarLabelColor ? mixRgb(cfg.pillarLabelColor, '#ffffff', 0.55) : (m.color ? (m.colorLight || mixRgb(labelColor, '#ffffff', 0.55)) : (m.isNat ? pal.c7 : pal.c3)))
+  return { labelColor, labelLight }
+}
 const readPalette = () => {
   wallShadeCache = null
   RING_TINT_CACHE.clear()
   const overrides = cfg.palette && typeof cfg.palette === 'object' ? cfg.palette : {}
+  const rootEl = rootRef.value
+  // 先移除上次写入根节点的内联主题变量，确保未传 palette 时能读取到宿主最新的 --td-brand-color-*
+  if (rootEl && rootEl.style) {
+    for (let i = 0; i < PALETTE_KEYS.length; i++) rootEl.style.removeProperty('--td-brand-color-' + PALETTE_KEYS[i].slice(1))
+  }
   pal = {}
   for (let i = 0; i < PALETTE_KEYS.length; i++) {
     const key = PALETTE_KEYS[i]
     const n = key.slice(1)
-    pal[key] = (overrides[key] && String(overrides[key])) || cssVar('--td-brand-color-' + n, DEFAULT_PALETTE[key])
+    const raw = (overrides[key] && String(overrides[key])) || cssVar('--td-brand-color-' + n, DEFAULT_PALETTE[key])
+    // 支持带透明度的主题色（rgba() / #rrggbbaa / #rgba / transparent），统一归一化为 rgb()/rgba()
+    pal[key] = normalizeCssColor(raw)
+  }
+  // 主题色同步到根节点 CSS 变量：组件内 DOM（背景网格 / 提示框 / 加载态 / 标签等）随 palette 与主题切换动态更新
+  if (rootEl && rootEl.style) {
+    for (let i = 0; i < PALETTE_KEYS.length; i++) {
+      const key = PALETTE_KEYS[i]
+      rootEl.style.setProperty('--td-brand-color-' + key.slice(1), pal[key])
+    }
+  }
+  // 已有柱状图标签按新主题重算分组颜色（未自定义颜色时跟随主题）
+  for (let i = 0; i < labelEls.length; i++) {
+    const lb = labelEls[i]
+    if (!lb || !lb.el) continue
+    const { labelColor, labelLight } = labelColorsOf(lb.m)
+    lb.el.style.setProperty('--label-color', labelColor)
+    lb.el.style.setProperty('--label-light', labelLight)
   }
 }
 
@@ -452,8 +526,7 @@ const buildMarkerLayer = (resetAnim) => {
       el.type = 'button'
       el.className = 'c3-label c3-label--' + (cfg.pillarLabelStyle || 'pill') + (m.isNat ? ' is-nat' : '')
       // 标签按分组颜色区分（无自定义颜色时回退主题色）
-      const labelColor = cfg.pillarLabelColor || m.color || (m.isNat ? pal.c9 : pal.c8)
-      const labelLight = cfg.pillarLabelLight || (cfg.pillarLabelColor ? mixRgb(cfg.pillarLabelColor, '#ffffff', 0.55) : (m.color ? (m.colorLight || mixRgb(labelColor, '#ffffff', 0.55)) : (m.isNat ? pal.c7 : pal.c3)))
+      const { labelColor, labelLight } = labelColorsOf(m)
       el.style.setProperty('--label-color', labelColor)
       el.style.setProperty('--label-light', labelLight)
       el.innerHTML = `<span class="c3-nm">${m.label}</span><em>${m.progress}%</em>`
@@ -495,14 +568,83 @@ const parseLngLat = (p) => {
   const o = p || {}
   return [Number(o.lng ?? o.longitude ?? 0), Number(o.lat ?? o.latitude ?? 0)]
 }
+/* ---------- 坐标缺失兜底：未传经纬度时仍需在地图上正常显示 ---------- */
+// 读取数据项坐标：支持 lng/lat、longitude/latitude、value:[lng,lat,...]；未传 / 非数字 / [0,0] 视为缺失返回 null
+const readCoord = (p) => {
+  const s = p || {}
+  if (Array.isArray(s.value) && s.value.length >= 2) {
+    const lng = Number(s.value[0]), lat = Number(s.value[1])
+    if (Number.isFinite(lng) && Number.isFinite(lat) && !(lng === 0 && lat === 0)) return [lng, lat]
+  }
+  const rawLng = s.lng ?? s.longitude
+  const rawLat = s.lat ?? s.latitude
+  if (rawLng != null && rawLng !== '' && rawLat != null && rawLat !== '') {
+    const lng = Number(rawLng), lat = Number(rawLat)
+    if (Number.isFinite(lng) && Number.isFinite(lat) && !(lng === 0 && lat === 0)) return [lng, lat]
+  }
+  return null
+}
+const readPointCoord = (v) => {
+  if (Array.isArray(v)) {
+    if (v.length < 2) return null
+    const lng = Number(v[0]), lat = Number(v[1])
+    return Number.isFinite(lng) && Number.isFinite(lat) && !(lng === 0 && lat === 0) ? [lng, lat] : null
+  }
+  if (v && typeof v === 'object') return readCoord(v)
+  return null
+}
+const shapeCoreName = (n) => String(n || '').replace(/(特别行政区|自治州|自治县|地区|省|市|区|县|盟)$/g, '')
+// 按数据项里的 adcode / 区域名 / 名称匹配所属板块；匹配不到时按序号轮流分配
+const pickFallbackShape = (src, index) => {
+  if (!shapes.length) return null
+  const o = src || {}
+  const keys = [o.adcode, o.regionAdcode, o.region, o.regionName, o.shapeName, o.city, o.area]
+    .filter((v) => v != null && v !== '').map(String)
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i], kc = shapeCoreName(k)
+    for (let si = 0; si < shapes.length; si++) {
+      const sh = shapes[si]
+      if (String(sh.adcode) === k || sh.rawName === k || sh.name === k || (kc && shapeCoreName(sh.rawName) === kc)) return sh
+    }
+  }
+  const texts = [o.name, o.label, o.tipTitle, o.city, o.area].filter(Boolean).map(String)
+  for (let i = 0; i < texts.length; i++) {
+    const t = texts[i], tc = shapeCoreName(t)
+    for (let si = 0; si < shapes.length; si++) {
+      const sh = shapes[si]
+      const rc = shapeCoreName(sh.rawName), sc = shapeCoreName(sh.name)
+      if ((rc && (t.includes(rc) || tc.includes(rc) || rc.includes(tc))) || (sc && (t.includes(sc) || tc.includes(sc) || sc.includes(tc)))) return sh
+    }
+  }
+  return shapes[Math.abs(index) % shapes.length]
+}
+// 在板块内取兜底位置：以板块视觉中心为基准，按序号做小范围环形错位（仍保证落在板块多边形内）
+const fallbackPosInShape = (sh, index) => {
+  if (!sh) return [0, 0]
+  const cx = isFinite(sh.lx) ? sh.lx : sh.cx
+  const cz = isFinite(sh.lz) ? sh.lz : sh.cz
+  const ang = Math.abs(index) * 2.399963
+  const rad = 3.4 + (Math.abs(index) % 4) * 1.25
+  const tx = cx + Math.cos(ang) * rad, tz = cz + Math.sin(ang) * rad
+  const inside = (x, z) => sh.rings.some((ring) => pointInPolyXZ(x, z, ring))
+  return inside(tx, tz) ? [tx, tz] : [cx, cz]
+}
+const fallbackWorldPos = (src, index, forceShapeIndex = false) => {
+  const sh = forceShapeIndex
+    ? (shapes.length ? shapes[Math.abs(index) % shapes.length] : null)
+    : pickFallbackShape(src, index)
+  return fallbackPosInShape(sh, index)
+}
 // 标记点 / 图片标记 / 扩散点（独立重建，不触发地图与柱状图重新出场）
 const rebuildPois = (redraw = false) => {
   if (!projectFn) { allPois = []; poiData = []; return }
   const rawPois = Array.isArray(cfg.markers) ? cfg.markers : []
   const mappedPois = rawPois.map((p, i) => {
     const src = p || {}
-    const [lng, lat] = Array.isArray(src.value) ? [Number(src.value[0]), Number(src.value[1])] : parseLngLat(src)
-    const [x, z] = projectFn(lng, lat)
+    const coord = readCoord(src)
+    let x, z
+    if (coord) { [x, z] = projectFn(coord[0], coord[1]) }
+    else { [x, z] = fallbackWorldPos(src, i) }
     const type = src.type === 'image' || src.type === 'ripple' ? src.type : 'dot'
     const label = src.label || src.name || ''
     return {
@@ -536,12 +678,14 @@ const rebuildFlyLines = (redraw = false, resetAnim = true) => {
   const rawLines = Array.isArray(cfg.flyLines) ? cfg.flyLines : []
   const mappedLines = rawLines.map((p, i) => {
     const src = p || {}
-    const pt = (v) => {
-      if (Array.isArray(v)) return projectFn(Number(v[0]), Number(v[1]))
-      return projectFn(...parseLngLat(v))
+    const pt = (v, offset) => {
+      const c = readPointCoord(v)
+      if (c) return projectFn(c[0], c[1])
+      // 缺少端点坐标时：按序号轮流分配到当前地图板块视觉中心，保证飞线仍可绘制
+      return fallbackWorldPos(src, i + offset, true)
     }
-    const [x1, z1] = pt(src.from)
-    const [x2, z2] = pt(src.to)
+    const [x1, z1] = pt(src.from, 0)
+    const [x2, z2] = pt(src.to, 1)
     const dist = Math.hypot(x2 - x1, z2 - z1)
     return {
       id: `line-${i}`, x1, z1, x2, z2,
@@ -710,10 +854,13 @@ const buildAll = async () => {
   })
   applyRegionData()
   const mapped = cfg.points.map((p, i) => {
-    let lng = 0, lat = 0, prog = 0
-    if (Array.isArray(p.value)) { lng = Number(p.value[0]); lat = Number(p.value[1]); prog = Number(p.value[2] ?? p.progress ?? 0) }
-    else { lng = Number(p.lng ?? p.longitude ?? 0); lat = Number(p.lat ?? p.latitude ?? 0); prog = Number(p.progress ?? 0) }
-    const [x, z] = project(lng, lat)
+    let prog = 0
+    if (Array.isArray(p.value)) prog = Number(p.value[2] ?? p.progress ?? 0)
+    else prog = Number(p.progress ?? 0)
+    const coord = readCoord(p)
+    let x, z
+    if (coord) { [x, z] = project(coord[0], coord[1]) }
+    else { [x, z] = fallbackWorldPos(p, i) } // 未传 / 无效经纬度：按板块匹配或序号兜底到板块内，仍正常显示
     const isNat = p.isNat != null ? !!p.isNat : (p.national != null ? !!p.national : p.type === '国家级')
     const pg = Math.max(0, Math.min(100, prog))
     const label = p.label || p.short || p.shortName || p.name || ''
@@ -788,13 +935,20 @@ const buildAll = async () => {
     builtGeoKey = geoKey
     emit('zoom-change', zoomPercent)
   }
-  // 时间轴（首次加载 / 切换地图 / 数据刷新统一走快速入场）：
-  // 地图本体 / 背景 / 地块文字立即呈现（切换地图带一点缩放过渡），跳过「地图 → 静态背景 → 环形样式」前奏，
-  // 时间轴前移 AFTER_RING，光柱 / 标签 / 飞线紧接着依次出场（约 1s 内完成）
-  mapRevealInstant = true
-  timelineBase = now - AFTER_RING
-  poiTimelineBase = now - AFTER_RING
-  flyTimelineBase = now - AFTER_RING
+  // 出场时间轴：默认严格串行（地图淡入 → 静态背景 → 环形样式 → 板块文字 / 光柱 → 标记点 / 扩散点 → 标签 → 轨迹飞线 → 动态背景）
+  // cfg.mapRevealInstant=true：快速入场（跳过前奏，地图/背景立即呈现，光柱/标签/飞线快速依次出场）
+  // cfg.mapOnlyInstant=true：纯地图快入场（仅地图本体无淡入立即出现，其余图层仍按顺序依次入场）
+  mapRevealInstant = !!cfg.mapRevealInstant
+  mapOnlyInstant = !!cfg.mapOnlyInstant
+  if (mapRevealInstant) {
+    timelineBase = now - AFTER_RING
+    poiTimelineBase = now - AFTER_RING
+    flyTimelineBase = now - AFTER_RING
+  } else {
+    timelineBase = now
+    poiTimelineBase = 0
+    flyTimelineBase = 0
+  }
   markersData.forEach((m) => { m._grow = 0 })
   if (rootRef.value) rootRef.value.dataset.schools = String(cfg.points.length)
 }
@@ -852,10 +1006,11 @@ const fitView = () => {
   }
   const { minX, maxX, minY, maxY } = fitCache
   const bw = Math.max(1, maxX - minX), bh = Math.max(1, maxY - minY)
-  const s = Math.min((W * 0.9) / bw, (H * 0.86) / bh) * zoom
+  const s = Math.min((W * 0.9) / bw, (H * 0.78) / bh) * zoom
   view.scale = s
   view.cx = W / 2 - ((minX + maxX) / 2) * s
-  view.cy = H / 2 + ((minY + maxY) / 2) * s
+  // 整体略微上移，为底部水面倒影预留展示空间
+  view.cy = H / 2 + ((minY + maxY) / 2) * s - H * 0.03
 }
 const readUiScale = () => {
   try {
@@ -924,7 +1079,7 @@ const drawFrame = (t, immediate = false) => {
   syncRot()
   // 交互动画时间轴：地图先出现（放大淡入）→ 光柱依次生长 → 标签弹出
   const tl = t - timelineBase
-  const mapReveal = mapRevealInstant ? 1 : Math.max(0, Math.min(1, tl / MAP_T))
+  const mapReveal = (mapRevealInstant || mapOnlyInstant) ? 1 : Math.max(0, Math.min(1, tl / MAP_T))
   // 动态背景最后出场：等光柱 / 标记 / 标签 / 飞线等全部出场完成后才开始淡入（大数据量下上限约 40 个错峰）
   const layerEnd = (start, stagger, dur, n) => start + Math.min(Math.max(0, n - 1), 40) * stagger + dur
   const dynBgStart = Math.max(
@@ -934,7 +1089,7 @@ const drawFrame = (t, immediate = false) => {
     layerEnd(FLY_START, FLY_STAGGER, FLY_DUR, allFlyLines.length)
   ) + 60
   const bgReveal = mapRevealInstant ? 1 : Math.max(0, Math.min(1, (tl - dynBgStart) / BG_T))
-  const edgeReveal = mapRevealInstant ? 1 : Math.max(0, Math.min(1, (tl - MAP_T - 40) / 320))
+  const edgeReveal = (mapRevealInstant || mapOnlyInstant) ? 1 : Math.max(0, Math.min(1, (tl - MAP_T - 40) / 320))
   const regionColored = shapes.some((sh) => sh && (sh._colorOverride || (sh._t != null && sh._t >= 0)))
   // 下钻 / 返回切换地图时：新地图从 0.86 倍平滑放大到 1，形成切换过渡（首次打开不播放）
   if (enTrans) {
@@ -946,7 +1101,11 @@ const drawFrame = (t, immediate = false) => {
   }
   const rgbC4 = hexToRgb(pal.c4), rgbC5 = hexToRgb(pal.c5), rgbC6 = hexToRgb(pal.c6)
   const rgbC7 = hexToRgb(pal.c7), rgbC8 = hexToRgb(pal.c8), rgbC9 = hexToRgb(pal.c9)
-  const rgba = (rgb, a) => `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${a})`
+  const rgba = (rgb, a) => {
+    const baseA = rgb && rgb.length > 3 ? rgb[3] : 1
+    const al = Math.max(0, Math.min(1, Number(a) * baseA))
+    return `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${al})`
+  }
   const mapTextFill = cfg.textColor ? String(cfg.textColor) : '#ffffff'
   const mapTextStrokeRgb = cfg.textStrokeColor ? hexToRgb(cfg.textStrokeColor) : null
 
@@ -1702,13 +1861,18 @@ const drawFrame = (t, immediate = false) => {
     const t = Math.max(0, Math.min(1, tt))
     if (regionRampColors.length === 1) {
       const c = regionRampColors[0]
-      return `rgb(${c[0]},${c[1]},${c[2]})`
+      return formatRgba(c[0], c[1], c[2], c[3])
     }
     const f = t * (regionRampColors.length - 1)
     const i = Math.min(regionRampColors.length - 2, Math.floor(f))
     const u = f - i
     const A = regionRampColors[i], B = regionRampColors[i + 1]
-    return `rgb(${Math.round(A[0] + (B[0] - A[0]) * u)},${Math.round(A[1] + (B[1] - A[1]) * u)},${Math.round(A[2] + (B[2] - A[2]) * u)})`
+    return formatRgba(
+      A[0] + (B[0] - A[0]) * u,
+      A[1] + (B[1] - A[1]) * u,
+      A[2] + (B[2] - A[2]) * u,
+      (A[3] ?? 1) + ((B[3] ?? 1) - (A[3] ?? 1)) * u
+    )
   }
   const shapeFill = (sh) => {
     if (!sh) return baseTop
@@ -1717,7 +1881,7 @@ const drawFrame = (t, immediate = false) => {
     return baseTop
   }
   // 悬停高亮：在底色基础上略微提亮，配合抬升与白色描边（保持整块质感，不过度发白）
-  const hoverTop = mixRgb(baseTop, '#ffffff', 0.22)
+  const hoverTop = mixRgb(baseTop, '#ffffff', 0.20)
   const wallShades = wallShadeCache || (wallShadeCache = Array.from({ length: 8 }, (_, lv) => mixRgb(pal.c9, pal.c8, Math.min(1, ((lv + 0.5) / 8) * 0.78))))
   shapes.forEach((sh) => {
     const hovered = hoverName.value === sh.name
@@ -1758,6 +1922,7 @@ const drawFrame = (t, immediate = false) => {
   }
   // 侧墙：按受光明暗分 8 档批量绘制（每档一次 fill + stroke，替代逐面绘制上千次）
   const wallBuckets = [[], [], [], [], [], [], [], []]
+  const wallUnderlay = [] // 全量墙面（含被剔除的侧向/背面墙），作为衬底防止细缝漏底
   if (hasOutline) {
     for (let ri = 0; ri < outlineRings.length; ri++) {
       const ring = outlineRings[ri], sgn = outlineSign[ri]
@@ -1767,7 +1932,7 @@ const drawFrame = (t, immediate = false) => {
         const dx = b[0] - a[0], dz = b[1] - a[1]
         const len = Math.sqrt(dx * dx + dz * dz) || 1
         const nx = (sgn * dz) / len, nz = (-sgn * dx) / len
-        if (nx * syw + nz * cyw <= 0.02) continue
+        wallUnderlay.push(tp[i], tp[i + 1], bp[i + 1], bp[i])
         const lit = 0.55 + 0.45 * Math.abs(nx * -0.45 + nz * -0.55 + 0.7 * Math.sin(pitch))
         const lv = Math.min(7, Math.floor(Math.min(1, lit * 0.78) * 8))
         wallBuckets[lv].push(tp[i], tp[i + 1], bp[i + 1], bp[i])
@@ -1791,7 +1956,7 @@ const drawFrame = (t, immediate = false) => {
     if (lifted) {
       // 抬升板块：顶面 + 全部边缘侧墙（仅悬停时绘制，数量少）
       const shBase = shapeFill(sh)
-      liftTops.push({ rings: topRingsProj, fill: mixRgb(shBase, mixRgb(shBase, '#ffffff', 0.22), sh.lift), stroke: '#ffffff', lw: 1.8, shape: sh })
+      liftTops.push({ rings: topRingsProj, fill: mixRgb(shBase, mixRgb(shBase, '#ffffff', 0.20), sh.lift), stroke: cfg.liftBorderColor ? normalizeCssColor(cfg.liftBorderColor) : '#ffffff', lw: 2.2, shape: sh })
       for (let ri = 0; ri < sh.rings.length; ri++) {
         const ring = sh.rings[ri], flags = sh.extFlags[ri], sgn = sh.areaSign[ri]
         const pts = topRingsProj[ri]
@@ -1801,7 +1966,6 @@ const drawFrame = (t, immediate = false) => {
           const dx = b[0] - a[0], dz = b[1] - a[1]
           const len = Math.sqrt(dx * dx + dz * dz) || 1
           const nx = (sgn * dz) / len, nz = (-sgn * dx) / len
-          if (nx * syw + nz * cyw <= 0.02) continue
           const yBot = isExt ? 0 : DEPTH - 0.02
           const ba = proj(a[0], yBot, a[1]), bb = proj(b[0], yBot, b[1])
           const ta = pts[i], tb = pts[i + 1]
@@ -1817,14 +1981,19 @@ const drawFrame = (t, immediate = false) => {
           const ring = sh.rings[ri], flags = sh.extFlags[ri], sgn = sh.areaSign[ri]
           const pts = topRingsProj[ri]
           for (let i = 0; i < ring.length - 1; i++) {
-            if (!flags[i]) continue
+            if (!flags[i]) {
+              // 内部相邻板块边界也写入衬底，防止深凹槽细缝漏出投影底色
+              const ba = proj(ring[i][0], 0, ring[i][1]), bb = proj(ring[i + 1][0], 0, ring[i + 1][1])
+              wallUnderlay.push(pts[i], pts[i + 1], bb, ba)
+              continue
+            }
             const a = ring[i], b = ring[i + 1]
             const dx = b[0] - a[0], dz = b[1] - a[1]
             const len = Math.sqrt(dx * dx + dz * dz) || 1
             const nx = (sgn * dz) / len, nz = (-sgn * dx) / len
-            if (nx * syw + nz * cyw <= 0.02) continue
             const ba = proj(a[0], 0, a[1]), bb = proj(b[0], 0, b[1])
             const ta = pts[i], tb = pts[i + 1]
+            wallUnderlay.push(ta, tb, bb, ba)
             const lit = 0.55 + 0.45 * Math.abs(nx * -0.45 + nz * -0.55 + 0.7 * Math.sin(pitch))
             const lv = Math.min(7, Math.floor(Math.min(1, lit * 0.78) * 8))
             wallBuckets[lv].push(ta, tb, bb, ba)
@@ -1835,15 +2004,20 @@ const drawFrame = (t, immediate = false) => {
     }
   })
   const drawWall = (f) => {
-    ctx.beginPath()
     const pts = f.pts
-    ctx.moveTo(pts[0].x, pts[0].y); ctx.lineTo(pts[1].x, pts[1].y); ctx.lineTo(pts[2].x, pts[2].y); ctx.lineTo(pts[3].x, pts[3].y); ctx.lineTo(pts[0].x, pts[0].y)
-    ctx.fillStyle = f.fill
+    const ta = pts[0], tb = pts[1], bb = pts[2], ba = pts[3]
+    const topY = (ta.y + tb.y) / 2
+    const botY = (ba.y + bb.y) / 2
+    const g = ctx.createLinearGradient(0, topY, 0, Math.max(topY + 1, botY))
+    g.addColorStop(0, mixRgb(f.fill, '#ffffff', 0.44))
+    g.addColorStop(0.28, mixRgb(f.fill, '#ffffff', 0.10))
+    g.addColorStop(0.62, f.fill)
+    g.addColorStop(0.86, mixRgb(f.fill, '#000000', 0.06))
+    g.addColorStop(1, mixRgb(f.fill, '#000000', 0.26))
+    ctx.beginPath()
+    ctx.moveTo(ta.x, ta.y); ctx.lineTo(tb.x, tb.y); ctx.lineTo(bb.x, bb.y); ctx.lineTo(ba.x, ba.y); ctx.closePath()
+    ctx.fillStyle = g
     ctx.fill()
-    ctx.strokeStyle = f.fill
-    ctx.lineWidth = 0.8
-    ctx.lineJoin = 'round'
-    ctx.stroke()
   }
   const drawTop = (f) => {
     ctx.beginPath()
@@ -1884,6 +2058,166 @@ const drawFrame = (t, immediate = false) => {
   }
   ctx.save()
   ctx.globalAlpha = mapAlpha
+  // 0) 地图底部深色底座（平台）：颜色可通过 baseColor 自定义；不传时根据主题深色自动推导；showBase=false 或 baseColor='none' 时不显示
+  if (cfg.showBase !== false && cfg.baseColor !== 'none') {
+    const BASE_H = 0.1
+    // 底座颜色支持透明度（baseColor 可带 alpha，baseOpacity 再整体乘一层透明度），派生明暗色阶时保留该透明度
+    let baseRgb
+    if (cfg.baseColor) {
+      baseRgb = hexToRgb(cfg.baseColor).slice()
+    } else {
+      const c9 = hexToRgb(pal.c9), dk = hexToRgb('#041018')
+      baseRgb = [
+        c9[0] + (dk[0] - c9[0]) * 0.55,
+        c9[1] + (dk[1] - c9[1]) * 0.55,
+        c9[2] + (dk[2] - c9[2]) * 0.55,
+        c9[3]
+      ]
+    }
+    const baseOpacity = Math.max(0, Math.min(1, Number(cfg.baseOpacity == null ? 1 : cfg.baseOpacity)))
+    baseRgb[3] = (baseRgb[3] == null ? 1 : baseRgb[3]) * baseOpacity
+    const mixBaseTo = (col, t) => {
+      const C = hexToRgb(col)
+      return formatRgba(
+        baseRgb[0] + (C[0] - baseRgb[0]) * t,
+        baseRgb[1] + (C[1] - baseRgb[1]) * t,
+        baseRgb[2] + (C[2] - baseRgb[2]) * t,
+        baseRgb[3]
+      )
+    }
+    const baseTopCol = mixBaseTo('#ffffff', 0.08)
+    const baseDarkRgb = hexToRgb(mixBaseTo('#000000', 0.32))
+    const baseLightRgb = hexToRgb(mixBaseTo('#ffffff', 0.10))
+    const baseTone = (lv) => {
+      const u = lv / 7
+      return formatRgba(
+        baseDarkRgb[0] + (baseLightRgb[0] - baseDarkRgb[0]) * u,
+        baseDarkRgb[1] + (baseLightRgb[1] - baseDarkRgb[1]) * u,
+        baseDarkRgb[2] + (baseLightRgb[2] - baseDarkRgb[2]) * u,
+        baseRgb[3]
+      )
+    }
+    let baseRings = []
+    // 底座轮廓与地图完全重合，紧贴地图下方，不做任何缩放 / 偏移
+    if (hasOutline) {
+      baseRings = outlineRings
+    } else if (shapes.length) {
+      shapes.forEach((sh) => sh.rings.forEach((ring) => baseRings.push(ring)))
+    }
+    if (baseRings.length) {
+      const buckets = [[], [], [], [], [], [], [], []]
+      const topRings = []
+      baseRings.forEach((ring) => {
+        const sgn = ringSignedArea(ring) >= 0 ? 1 : -1
+        const tp = new Array(ring.length), bp = new Array(ring.length)
+        for (let i = 0; i < ring.length; i++) {
+          tp[i] = proj(ring[i][0], 0, ring[i][1])
+          bp[i] = proj(ring[i][0], -BASE_H, ring[i][1])
+        }
+        topRings.push(tp)
+        for (let i = 0; i < ring.length - 1; i++) {
+          const a = ring[i], b = ring[i + 1]
+          const dx = b[0] - a[0], dz = b[1] - a[1]
+          const len = Math.sqrt(dx * dx + dz * dz) || 1
+          const nx = (sgn * dz) / len, nz = (-sgn * dx) / len
+          const lit = 0.55 + 0.45 * Math.abs(nx * -0.45 + nz * -0.55 + 0.7 * Math.sin(pitch))
+          const lv = Math.min(7, Math.floor(Math.min(1, lit * 0.78) * 8))
+          buckets[lv].push(tp[i], tp[i + 1], bp[i + 1], bp[i])
+        }
+      })
+      ctx.lineJoin = 'round'
+      for (let lv = 0; lv < 8; lv++) {
+        const arr = buckets[lv]
+        if (!arr.length) continue
+        const col = baseTone(lv)
+        ctx.beginPath()
+        for (let q = 0; q < arr.length; q += 4) {
+          const ta = arr[q], tb = arr[q + 1], bb = arr[q + 2], ba = arr[q + 3]
+          ctx.moveTo(ta.x, ta.y); ctx.lineTo(tb.x, tb.y); ctx.lineTo(bb.x, bb.y); ctx.lineTo(ba.x, ba.y); ctx.closePath()
+        }
+        ctx.fillStyle = col
+        ctx.fill()
+        ctx.strokeStyle = col
+        ctx.lineWidth = 0.6
+        ctx.stroke()
+      }
+      ctx.beginPath()
+      topRings.forEach((pts) => {
+        for (let i = 0; i < pts.length; i++) { if (i === 0) ctx.moveTo(pts[i].x, pts[i].y); else ctx.lineTo(pts[i].x, pts[i].y) }
+        ctx.lineTo(pts[0].x, pts[0].y)
+      })
+      ctx.fillStyle = baseTopCol
+      ctx.fill('evenodd')
+      ctx.strokeStyle = baseTopCol
+      ctx.lineWidth = 1
+      ctx.stroke()
+    }
+  }
+  // 0-0) 地图底部软阴影：水彩晕染般的薄雾落影，边缘柔和、靠近地图处向内渐深
+  {
+    ctx.save()
+    ctx.globalAlpha = mapReveal
+    const cw = canvasEl.width, chh = canvasEl.height
+    if (!shadowCanvas) { shadowCanvas = document.createElement('canvas'); shadowCtx = shadowCanvas.getContext('2d') }
+    // 阴影颜色固定使用主题色的不透明 RGB（不受主题透明度 / 自定义透明度影响），保持阴影深浅稳定
+    const shadowRgb = [rgbC9[0], rgbC9[1], rgbC9[2]]
+    // 阴影只与投影 / 几何 / 主题色有关：视角静止或仅动画播放时直接复用离屏缓存，避免每帧重复高斯模糊
+    const shadowKey = [
+      cw, chh, dpr, yaw.toFixed(4), pitch.toFixed(4), view.scale.toFixed(3),
+      view.cx.toFixed(1), view.cy.toFixed(1), projK.toFixed(3), fitVersion, shadowRgb.join(','), hasOutline ? 1 : 0
+    ].join('|')
+    if (shadowKey !== shadowCacheKey || shadowCanvas.width !== cw || shadowCanvas.height !== chh) {
+      if (shadowCanvas.width !== cw || shadowCanvas.height !== chh) { shadowCanvas.width = cw; shadowCanvas.height = chh }
+      const sc = shadowCtx
+      sc.setTransform(1, 0, 0, 1, 0, 0)
+      sc.clearRect(0, 0, cw, chh)
+      sc.setTransform(dpr, 0, 0, dpr, 0, 0)
+      const traceFootprint = (t) => {
+        t.beginPath()
+        if (hasOutline) {
+          for (let ri = 0; ri < olBot.length; ri++) {
+            const pts = olBot[ri]
+            for (let i = 0; i < pts.length; i++) { if (i === 0) t.moveTo(pts[i].x, pts[i].y); else t.lineTo(pts[i].x, pts[i].y) }
+            t.closePath()
+          }
+        } else {
+          shapes.forEach((sh) => sh.rings.forEach((ring) => {
+            for (let i = 0; i < ring.length; i++) {
+              const p = proj(ring[i][0], 0, ring[i][1])
+              if (i === 0) t.moveTo(p.x, p.y); else t.lineTo(p.x, p.y)
+            }
+            t.closePath()
+          }))
+        }
+      }
+      const stamp = (aShadow, blur, ox, oy) => {
+        sc.save()
+        sc.lineJoin = 'round'
+        traceFootprint(sc)
+        sc.fillStyle = rgba(shadowRgb, 1)
+        sc.shadowColor = rgba(shadowRgb, aShadow)
+        sc.shadowBlur = blur
+        sc.shadowOffsetX = ox
+        sc.shadowOffsetY = oy
+        sc.fill('evenodd')
+        sc.restore()
+      }
+      // 用透明填充 + 独立投影颜色生成多层「只有阴影」的图层
+      stamp(0.34, 54, 8, 34)
+      stamp(0.36, 30, 4, 20)
+      stamp(0.30, 14, 2, 8)
+      // 移除轮廓内部的阴影，只保留轮廓外溢出的柔和阴影
+      sc.save()
+      sc.globalCompositeOperation = 'destination-out'
+      traceFootprint(sc)
+      sc.fillStyle = '#000'
+      sc.fill('evenodd')
+      sc.restore()
+      shadowCacheKey = shadowKey
+    }
+    ctx.drawImage(shadowCanvas, 0, 0, W, H)
+    ctx.restore()
+  }
   // 0) 地图周边流光：底座根部的地面外溢柔光（复用外轮廓底面投影）
   if (hasOutline && cfg.showEdgeGlow && (cfg.edgeGlowStyle || 'flow') !== 'none' && edgeReveal > 0) {
     ctx.save()
@@ -1898,23 +2232,128 @@ const drawFrame = (t, immediate = false) => {
     ctx.strokeStyle = rgba(rgbC6, 0.15); ctx.lineWidth = 10 * edgeScale; ctx.stroke()
     ctx.restore()
   }
-  // 1) 外侧墙（分档批量绘制）
+  // 1) 外侧墙：按受光分档 + 每面沿墙高平滑渐变（顶部受光亮、底部压暗），无分层条纹
   {
     const shades = wallShades
     ctx.lineJoin = 'round'
+    // 墙体底层衬底：覆盖相邻面之间的抗锯齿细缝，避免露出底色形成黑色细线
+    {
+      ctx.save()
+      ctx.beginPath()
+      for (let i = 0; i < wallUnderlay.length; i += 4) {
+        const ta = wallUnderlay[i], tb = wallUnderlay[i + 1], bb = wallUnderlay[i + 2], ba = wallUnderlay[i + 3]
+        ctx.moveTo(ta.x, ta.y); ctx.lineTo(tb.x, tb.y); ctx.lineTo(bb.x, bb.y); ctx.lineTo(ba.x, ba.y); ctx.closePath()
+      }
+      ctx.fillStyle = shades[4]
+      ctx.fill()
+      ctx.restore()
+    }
     for (let lv = 0; lv < 8; lv++) {
       const arr = wallBuckets[lv]
       if (!arr.length) continue
-      ctx.beginPath()
+      const base = shades[lv]
+      const topCol = mixRgb(base, '#ffffff', 0.44)
+      const highCol = mixRgb(base, '#ffffff', 0.10)
+      const lowCol = mixRgb(base, '#000000', 0.06)
+      const botCol = mixRgb(base, '#000000', 0.26)
       for (let i = 0; i < arr.length; i += 4) {
         const ta = arr[i], tb = arr[i + 1], bb = arr[i + 2], ba = arr[i + 3]
-        ctx.moveTo(ta.x, ta.y); ctx.lineTo(tb.x, tb.y); ctx.lineTo(bb.x, bb.y); ctx.lineTo(ba.x, ba.y); ctx.lineTo(ta.x, ta.y)
+        const topY = (ta.y + tb.y) / 2
+        const botY = (ba.y + bb.y) / 2
+        const g = ctx.createLinearGradient(0, topY, 0, Math.max(topY + 1, botY))
+        g.addColorStop(0, topCol)
+        g.addColorStop(0.28, highCol)
+        g.addColorStop(0.62, base)
+        g.addColorStop(0.86, lowCol)
+        g.addColorStop(1, botCol)
+        ctx.beginPath()
+        ctx.moveTo(ta.x, ta.y); ctx.lineTo(tb.x, tb.y); ctx.lineTo(bb.x, bb.y); ctx.lineTo(ba.x, ba.y); ctx.closePath()
+        ctx.fillStyle = g
+        ctx.fill()
       }
-      ctx.fillStyle = shades[lv]; ctx.fill()
-      ctx.strokeStyle = shades[lv]; ctx.lineWidth = 0.9; ctx.stroke()
     }
   }
   // 2) 整块底座顶面（复用外轮廓顶面投影）
+  // 地图渐变色：顶面按投影包围盒做斜向线性渐变（主题色 c4 → 底色 → c6，随主题 / 自定义色组动态变化）；关闭时使用单色底色
+  const mapGradColors = (cfg.mapGradient !== false && Array.isArray(cfg.mapGradientColors))
+    ? cfg.mapGradientColors.filter((c) => typeof c === 'string' && c.trim())
+    : []
+  const mapCustomGrad = mapGradColors.length >= 2
+  const mapSurfaceFill = (() => {
+    if (cfg.mapGradient === false) return baseTop
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+    const acc = (pts) => {
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i]
+        if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x
+        if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y
+      }
+    }
+    if (hasOutline) olTop.forEach(acc)
+    else topFaces.forEach((f) => f.rings.forEach(acc))
+    if (!isFinite(minX) || !isFinite(minY)) return baseTop
+    const g = ctx.createLinearGradient(minX, minY, maxX, maxY)
+    if (mapCustomGrad) {
+      // 自定义渐变色组（如 黄 → 蓝）：按传入顺序均匀分布色标
+      mapGradColors.forEach((c, i) => g.addColorStop(i / (mapGradColors.length - 1), c.trim()))
+    } else {
+      g.addColorStop(0, mixRgb(pal.c4, '#ffffff', 0.28))
+      g.addColorStop(0.45, baseTop)
+      g.addColorStop(1, pal.c7)
+    }
+    return g
+  })()
+  // 内部板块分界线向下挤出立体侧壁（与外围侧墙同一套受光分档着色，裁剪在各自板块内，形成与红框外围墙一致的分块视觉效果）
+  const drawInnerBevels = () => {
+    if (!cfg.innerWall) return
+    const BEVEL_H = 1.35
+    const bevelY = DEPTH - BEVEL_H
+    const shades = wallShades
+    shapes.forEach((sh) => {
+      if (sh.lift > 0.01) return
+      const ringsP = screenRings.get(sh)
+      if (!ringsP) return
+      ctx.save()
+      ctx.beginPath()
+      ringsP.forEach((pts) => {
+        for (let k = 0; k < pts.length; k++) { if (k === 0) ctx.moveTo(pts[k].x, pts[k].y); else ctx.lineTo(pts[k].x, pts[k].y) }
+        ctx.lineTo(pts[0].x, pts[0].y)
+      })
+      ctx.clip('evenodd')
+      const buckets = [[], [], [], [], [], [], [], []]
+      for (let ri = 0; ri < sh.rings.length; ri++) {
+        const ring = sh.rings[ri], flags = sh.extFlags[ri], sgn = sh.areaSign[ri], topPts = ringsP[ri]
+        if (!ring || !topPts) continue
+        for (let i = 0; i < ring.length - 1; i++) {
+          if (flags && flags[i]) continue // 仅内部共享边绘制内壁；外轮廓边已有外围侧墙
+          const a = ring[i], b = ring[i + 1]
+          const dx = b[0] - a[0], dz = b[1] - a[1]
+          const len = Math.sqrt(dx * dx + dz * dz) || 1
+          const nx = (sgn * dz) / len, nz = (-sgn * dx) / len
+          const lit = 0.55 + 0.45 * Math.abs(nx * -0.45 + nz * -0.55 + 0.7 * Math.sin(pitch))
+          const lv = Math.min(7, Math.floor(Math.min(1, lit * 0.78) * 8))
+          const ba = proj(a[0], bevelY, a[1]), bb = proj(b[0], bevelY, b[1])
+          buckets[lv].push(topPts[i], topPts[i + 1], bb, ba)
+        }
+      }
+      ctx.lineJoin = 'round'
+      for (let lv = 0; lv < 8; lv++) {
+        const arr = buckets[lv]
+        if (!arr.length) continue
+        ctx.beginPath()
+        for (let q = 0; q < arr.length; q += 4) {
+          const ta = arr[q], tb = arr[q + 1], bb = arr[q + 2], ba = arr[q + 3]
+          ctx.moveTo(ta.x, ta.y); ctx.lineTo(tb.x, tb.y); ctx.lineTo(bb.x, bb.y); ctx.lineTo(ba.x, ba.y); ctx.closePath()
+        }
+        ctx.fillStyle = shades[lv]
+        ctx.fill()
+        ctx.strokeStyle = shades[lv]
+        ctx.lineWidth = 0.5
+        ctx.stroke()
+      }
+      ctx.restore()
+    })
+  }
   if (hasOutline) {
     ctx.beginPath()
     for (let ri = 0; ri < olTop.length; ri++) {
@@ -1922,13 +2361,13 @@ const drawFrame = (t, immediate = false) => {
       for (let i = 0; i < pts.length; i++) { if (i === 0) ctx.moveTo(pts[i].x, pts[i].y); else ctx.lineTo(pts[i].x, pts[i].y) }
       ctx.lineTo(pts[0].x, pts[0].y)
     }
-    ctx.fillStyle = baseTop
+    ctx.fillStyle = mapSurfaceFill
     ctx.fill('evenodd')
     ctx.strokeStyle = baseTop
     ctx.lineWidth = 2.2
     ctx.lineJoin = 'round'
     ctx.stroke()
-    drawRegionFills()
+    if (!mapCustomGrad) drawRegionFills()
     drawMapTexture(DEPTH, () => {
       for (let ri = 0; ri < olTop.length; ri++) {
         const pts = olTop[ri]
@@ -1936,19 +2375,21 @@ const drawFrame = (t, immediate = false) => {
         ctx.lineTo(pts[0].x, pts[0].y)
       }
     }, mapAlpha)
+    drawInnerBevels()
   } else if (topFaces.length) {
     ctx.beginPath()
     topFaces.forEach((f) => f.rings.forEach((pts) => { pts.forEach((p, i) => { if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y) }); ctx.lineTo(pts[0].x, pts[0].y) }))
-    ctx.fillStyle = baseTop
+    ctx.fillStyle = mapSurfaceFill
     ctx.fill('evenodd')
     ctx.strokeStyle = baseTop
     ctx.lineWidth = 2.4
     ctx.lineJoin = 'round'
     ctx.stroke()
-    drawRegionFills()
+    if (!mapCustomGrad) drawRegionFills()
     drawMapTexture(DEPTH, () => {
       topFaces.forEach((f) => f.rings.forEach((pts) => { pts.forEach((p, i) => { if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y) }); ctx.lineTo(pts[0].x, pts[0].y) }))
     }, mapAlpha)
+    drawInnerBevels()
   }
   // 板块边界线：所有未抬升板块合并为一次描边
   if (topFaces.length) {
@@ -1961,7 +2402,7 @@ const drawFrame = (t, immediate = false) => {
         ctx.lineTo(pts[0].x, pts[0].y)
       }
     }
-    ctx.strokeStyle = 'rgba(255,255,255,.5)'
+    ctx.strokeStyle = cfg.regionBorderColor ? normalizeCssColor(cfg.regionBorderColor) : 'rgba(255,255,255,.5)'
     ctx.lineWidth = 1
     ctx.lineJoin = 'round'
     ctx.stroke()
@@ -3308,10 +3749,17 @@ const resetView = () => {
 const replay = () => {
   resetView()
   const now = performance.now()
-  mapRevealInstant = true
-  timelineBase = now - AFTER_RING
-  poiTimelineBase = now - AFTER_RING
-  flyTimelineBase = now - AFTER_RING
+  mapRevealInstant = !!cfg.mapRevealInstant
+  mapOnlyInstant = !!cfg.mapOnlyInstant
+  if (mapRevealInstant) {
+    timelineBase = now - AFTER_RING
+    poiTimelineBase = now - AFTER_RING
+    flyTimelineBase = now - AFTER_RING
+  } else {
+    timelineBase = now
+    poiTimelineBase = 0
+    flyTimelineBase = 0
+  }
   markersData.forEach((m) => { m._grow = 0 })
   allPois.forEach((m) => { m._appear = 0; m._w = 0; m._h = 0; m._r = 0 })
   labelEls.forEach((lb) => {
