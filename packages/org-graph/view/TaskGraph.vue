@@ -99,20 +99,24 @@ const tasksByParent = computed(() => {
 // ---------- 状态 ----------
 const VIEWS = [
   { value: 'type', label: '全部' },
+  { value: 'single', label: '单任务展开' },
   { value: 'owner', label: '按负责人' },
   { value: 'dept', label: '按部门' },
   { value: 'year', label: '按年度' },
   { value: 'status', label: '按状态' }
 ]
-const viewLabels = { type: '全部', owner: '按负责人', dept: '按部门', year: '按年度', status: '按状态' }
+const viewLabels = { type: '全部', single: '单任务展开', owner: '按负责人', dept: '按部门', year: '按年度', status: '按状态' }
 const view = ref('type')
 const keywordInput = ref('')
 const keyword = ref('')
 const direction = ref('down')
 const level = ref(3) // 默认展示三级：项目 → 一级任务 → 二级任务点/目标（更深层级折叠，可展开）
 const defaultLevel = computed(() => (isProvince.value ? 1 : 3))
-// 切换全省 / 单校时重置为各自默认显示层级（全省默认仅院校，单校默认三级）
-watch(isProvince, (v) => { level.value = v ? 1 : 3 }, { immediate: true })
+// 切换全省 / 单校时重置为各自默认显示层级（全省默认仅院校，单校默认三级）；全省不支持单任务展开
+watch(isProvince, (v) => {
+  level.value = v ? 1 : 3
+  if (v && view.value === 'single') view.value = 'type'
+}, { immediate: true })
 const statusFilter = ref([])
 const ownerFilter = ref('')
 const show = reactive({ project: true, tasks: true, subtasks: true, points: true, outcomes: true, indicators: true, funds: true, evidence: true, owner: true, progress: true })
@@ -155,12 +159,14 @@ const ownerTasks = computed(() => (isProvince.value ? provSchools.value.flatMap(
 const owners = computed(() => [...new Set(ownerTasks.value.map((t) => t.owner).filter(Boolean))])
 const VIEWS_ALL = [
   { value: 'type', label: '全部' },
+  { value: 'single', label: '单任务展开' },
   { value: 'owner', label: '按负责人' },
   { value: 'dept', label: '按部门' },
   { value: 'year', label: '按年度' },
   { value: 'status', label: '按状态' }
 ]
-const viewOptions = computed(() => VIEWS_ALL)
+// 单任务展开只适用于单校视图（全省图谱按院校汇总，不提供该视图）
+const viewOptions = computed(() => (isProvince.value ? VIEWS_ALL.filter((v) => v.value !== 'single') : VIEWS_ALL))
 const levelOptions = computed(() => (isProvince.value
   ? [
       { value: 1, label: '仅院校' },
@@ -176,13 +182,8 @@ const levelOptions = computed(() => (isProvince.value
 const applyKeyword = () => { keyword.value = keywordInput.value.trim() }
 const onKeywordInput = () => { if (!keywordInput.value) keyword.value = '' }
 
-const toggleStatus = (s) => {
-  const i = statusFilter.value.indexOf(s)
-  if (i >= 0) statusFilter.value.splice(i, 1)
-  else statusFilter.value.push(s)
-}
-
 // ---------- 筛选 ----------
+
 const filteredL1 = computed(() => {
   const list = allTasks.value
   const l1All = list.filter((t) => t.level === 1)
@@ -372,10 +373,16 @@ const rootNode = computed(() => {
   const filtering = !!keyword.value || statusFilter.value.length > 0 || !!ownerFilter.value
   const l1 = filteredL1.value
   // 默认展示三级（项目 → 一级任务 → 二级任务点）；目标（要点/成果/绩效/资金）与佐证材料默认隐藏，用户点击节点下方按钮手动展开
+  const singleView = view.value === 'single'
   const expandTasks = filtering || level.value >= 3
   // ctx 只构建一次（大图时每个任务都构建一次 taskMap/childMap 会非常慢）
   const ctx = defaultCtx()
-  const children = l1.map((t) => buildTaskNode(t, { ctx, defaultExpanded: expandTasks && level.value >= 3, deep: level.value >= 9, expandChild: false }))
+  const children = l1.map((t, i) => buildTaskNode(t, {
+    ctx,
+    // 单任务展开视图：只默认展开第一条一级任务，点击展开其他任务时自动收起同层级任务
+    defaultExpanded: singleView ? (i === 0 && level.value >= 3) : (expandTasks && level.value >= 3),
+    deep: level.value >= 9, expandChild: false
+  }))
   return {
     id: 'project', type: 'project', title: `${school.value.shortName || school.value.name || '院校'} · 双高建设项目`,
     sub: `${school.value.type || ''}双高 · ${school.value.code || ''} · 负责人 ${school.value.leader || '—'}`.trim(),
@@ -623,12 +630,6 @@ const LEGEND_ITEMS = [
   { key: 'fund', label: '建设资金', color: 'var(--td-brand-color-8)', showKey: 'funds' },
   { key: 'file', label: '佐证材料', color: 'var(--td-text-color-placeholder)', showKey: 'evidence' }
 ]
-const STATUS_COLORS = {
-  未开始: 'var(--td-text-color-placeholder)',
-  进行中: 'var(--td-brand-color-5)',
-  已完成: 'var(--td-success-color-5)',
-  已延期: 'var(--td-error-color-5)'
-}
 
 // 调色板：从主题 Token 读取（青绿 / 丹霞红自动联动）
 let PAL = null
@@ -705,7 +706,7 @@ const treeSet = computed(() => {
     else if (view.value === 'dept') trees = provDeptNodes.value
     else if (view.value === 'year') trees = provYearNodes.value
     else if (view.value === 'status') trees = provStatusNodes.value
-  } else if (view.value === 'type') trees = rootNode.value ? [rootNode.value] : []
+  } else if (view.value === 'type' || view.value === 'single') trees = rootNode.value ? [rootNode.value] : []
   else if (view.value === 'owner') trees = ownerGroupNode.value ? [ownerGroupNode.value] : []
   else if (view.value === 'dept') trees = deptGroupNode.value ? [deptGroupNode.value] : []
   else if (view.value === 'year') trees = yearNodes.value
@@ -788,7 +789,7 @@ const startLayoutAnim = (dur = 300) => {
     if (animAnchor && canvasW) {
       const a = layout.items.find((it) => it.id === animAnchor.id) || largestItem()
       if (a) {
-        const z = zoom.value
+        const z = effZ()
         panX.value = animAnchor.sx - (a.x + a.w / 2) * z - (canvasW - layout.width * z) / 2
         panY.value = animAnchor.sy - (a.y + a.h / 2) * z - TOP_PAD
       }
@@ -1088,7 +1089,7 @@ const computeLayout = (opts = {}) => {
     if (animAnchor && canvasW) {
       const a = items.find((it) => it.id === animAnchor.id) || largestItem()
       if (a) {
-        const z = zoom.value
+        const z = effZ()
         panX.value = animAnchor.sx - (a.x + a.w / 2) * z - (canvasW - layout.width * z) / 2
         panY.value = animAnchor.sy - (a.y + a.h / 2) * z - TOP_PAD
       }
@@ -1121,16 +1122,23 @@ const showTipAt = (sx, sy, text) => {
   tip.show = true
 }
 let raf = 0
+// 拖拽平移期间使用轻量绘制（跳过融合阴影 / 圆点阴影），松手后恢复完整效果
+let fastDraw = false
 const minZoomOf = () => {
   if (!layout.width || !layout.height) return 0.12
-  const zx = (canvasW || 1200) / layout.width
-  const zy = (canvasH || 800) / layout.height
+  const b = graphBaseScale()
+  const zx = (canvasW || 1200) / (layout.width * b)
+  const zy = (canvasH || 800) / (layout.height * b)
   const fitAll = Math.min(0.12, zx, zy) * 0.85
   // 宽/高极端的超大图谱按宽度 fit 会把另一维压成 0.02px 看不见：限制最小缩放，保证最短边至少约 100px 可见
-  const readable = 100 / Math.max(1, Math.min(layout.width, layout.height))
+  const readable = 100 / Math.max(1, Math.min(layout.width, layout.height) * b)
   return Math.max(1e-7, Math.min(0.12, Math.max(fitAll, readable)))
 }
 const zoomText = computed(() => { const p = zoom.value * 100; return p >= 1 ? Math.round(p) + '%' : p.toFixed(3) + '%' })
+// 画布基础显示倍率：默认 100% 下节点更紧凑，便于一屏展示更多节点（与双高平台 /admin/graph 的 0.7 基础倍率一致）
+const GRAPH_BASE_SCALE = 0.7
+const graphBaseScale = () => GRAPH_BASE_SCALE
+const effZ = (z = zoom.value) => z * graphBaseScale()
 const clampZoom = (z) => {
   const v = Math.min(2.2, Math.max(minZoomOf(), z))
   return v >= 0.01 ? Math.round(v * 10000) / 10000 : v
@@ -1140,7 +1148,7 @@ const TOP_PAD = 24
 // 限制平移：缩放很小/拖拽时图谱不能被移出视口（优先保证整张图可见，其次至少保留约 35% 视口区域）
 const clampPan = () => {
   if (!layout.width || !layout.height || !canvasW || !canvasH) return
-  const z = zoom.value
+  const z = effZ()
   const W = layout.width * z
   const H = layout.height * z
   const ox0 = (canvasW - W) / 2 + panX.value
@@ -1157,7 +1165,7 @@ const clampPan = () => {
 }
 const applyView = () => {
   clampPan()
-  const z = zoom.value
+  const z = effZ()
   viewState.z = z
   viewState.ox = (canvasW - layout.width * z) / 2 + panX.value
   viewState.oy = TOP_PAD + panY.value
@@ -1187,32 +1195,39 @@ const setView = (z, px, py, animate = true) => {
 /** 默认：100% 缩放，以最大节点为基准——往下：根节点顶部居中；往右：根节点左侧垂直居中；full=true 适应画布 */
 const fitView = (full = false, animate = true) => {
   if (!canvasW || !layout.width) { zoom.value = 1; panX.value = 0; panY.value = 0; requestDraw(); return }
+  const base = graphBaseScale()
   if (full) {
-    const zx = (canvasW - 48) / layout.width
-    const zy = (canvasH - 84) / layout.height
-    setView(clampZoom(Math.min(1, zx, zy)), 0, 0, animate)
+    const zx = (canvasW - 48) / (layout.width * base)
+    const zy = (canvasH - 84) / (layout.height * base)
+    const z = clampZoom(Math.min(1, zx, zy))
+    const ez = z * base
+    setView(z, 0, (canvasH - layout.height * ez) / 2 - TOP_PAD, animate)
     return
   }
   const main = largestItem()
-  const cx = main ? main.tx + main.w / 2 : layout.width / 2
-  const cy = main ? main.ty + main.h / 2 : layout.height / 2
-  const baseX = (canvasW - layout.width) / 2
+  const mx = main ? (main.tx ?? main.x) : 0
+  const my = main ? (main.ty ?? main.y) : 0
+  const rx = main ? mx + main.w / 2 : layout.width / 2
+  const ry = main ? my + main.h / 2 : layout.height / 2
+  const ez = effZ()
+  const baseX = (canvasW - layout.width * ez) / 2
   if (direction.value === 'right') {
-    setView(1, 36 + (main ? main.w / 2 : 0) - cx - baseX, canvasH / 2 - TOP_PAD - cy, animate)
+    setView(1, 36 - mx * ez - baseX, canvasH / 2 - ry * ez - TOP_PAD, animate)
   } else {
-    setView(1, canvasW / 2 - cx - baseX, 0, animate)
+    setView(1, canvasW / 2 - rx * ez - baseX, 0, animate)
   }
 }
 const zoomTo = (nz) => {
   const z = zoom.value
   const tz = clampZoom(nz)
   if (Math.abs(tz - z) < 0.001) return
-  const ox = (canvasW - layout.width * z) / 2 + panX.value
+  const ez = effZ(z), etz = effZ(tz)
+  const ox = (canvasW - layout.width * ez) / 2 + panX.value
   const oy = TOP_PAD + panY.value
-  const wx = (canvasW / 2 - ox) / z
-  const wy = (canvasH / 2 - oy) / z
-  const px = canvasW / 2 - wx * tz - (canvasW - layout.width * tz) / 2
-  const py = canvasH / 2 - wy * tz - TOP_PAD
+  const wx = (canvasW / 2 - ox) / ez
+  const wy = (canvasH / 2 - oy) / ez
+  const px = canvasW / 2 - wx * etz - (canvasW - layout.width * etz) / 2
+  const py = canvasH / 2 - wy * etz - TOP_PAD
   setView(tz, px, py, true)
 }
 const zoomIn = () => zoomTo(zoom.value * 1.15)
@@ -1221,7 +1236,7 @@ const fitCanvas = () => fitView(true, true)
 const captureAnchor = () => {
   const m = largestItem()
   if (!m || !canvasW) return null
-  const z = zoom.value
+  const z = effZ()
   const ox = (canvasW - layout.width * z) / 2 + panX.value
   const oy = TOP_PAD + panY.value
   return { id: m.id, sx: ox + (m.x + m.w / 2) * z, sy: oy + (m.y + m.h / 2) * z }
@@ -1296,12 +1311,15 @@ const drawToggle = (ctx, it, p) => {
     ctx.stroke()
     ctx.restore()
   }
-  ctx.save()
-  ctx.shadowColor = 'rgba(16, 24, 40, .18)'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 2
+  if (!fastDraw) {
+    ctx.save()
+    ctx.shadowColor = 'rgba(16, 24, 40, .18)'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 2
+    roundRect(ctx, cx - w / 2, cy - h / 2, w, h, 14)
+    ctx.fillStyle = open ? p.b6 : '#ffffff'; ctx.fill()
+    ctx.restore()
+  }
   roundRect(ctx, cx - w / 2, cy - h / 2, w, h, 14)
   ctx.fillStyle = open ? p.b6 : '#ffffff'; ctx.fill()
-  ctx.restore()
-  roundRect(ctx, cx - w / 2, cy - h / 2, w, h, 14)
   ctx.strokeStyle = open ? p.b6 : p.b4; ctx.lineWidth = 1.5; ctx.stroke()
   ctx.font = '700 15px ' + FONT
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
@@ -1801,7 +1819,7 @@ const iconGeom = (it) => {
 let shadowLayer = null
 let disableCardShadow = false
 const drawFusedShadow = (ctx, it, st, hover) => {
-  if (disableCardShadow) return
+  if (disableCardShadow || fastDraw) return
   const n = it.node
   const { x, y, w, h } = it
   const isFile = n.type === 'file'
@@ -2128,6 +2146,7 @@ const draw = () => {
   const total = items.length
   const large = total > LARGE_GRAPH_LIMIT
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+  ctx.imageSmoothingEnabled = true
   ctx.clearRect(0, 0, canvasW, canvasH)
   textRegions.length = 0
   if (!total) {
@@ -2285,7 +2304,7 @@ const onMiniDown = (e) => {
     const my = (ev.clientY - r.top) * (miniState.h / r.height)
     const wx = (mx - miniState.ox) / miniState.s
     const wy = (my - miniState.oy) / miniState.s
-    const z = zoom.value
+    const z = effZ()
     panX.value = canvasW / 2 - wx * z - (canvasW - layout.width * z) / 2
     panY.value = canvasH / 2 - TOP_PAD - wy * z
     requestDraw()
@@ -2350,7 +2369,17 @@ const toggleNode = (n) => {
   hideTip()
   cancelViewAnim()
   animAnchor = captureAnchor()
-  expandedMap[n.id] = !isExpanded(n)
+  const willOpen = !isExpanded(n)
+  // 单任务展开模式：同一个层级的任务只允许展开一个，展开新任务时自动收起其他任务
+  if (view.value === 'single' && n.type === 'task' && willOpen) {
+    const lvl = n.ref?.level
+    const walk = (node) => {
+      if (node.type === 'task' && node.id !== n.id && node.ref?.level === lvl) expandedMap[node.id] = false
+      if (node.children) node.children.forEach(walk)
+    }
+    treeSet.value.forEach(walk)
+  }
+  expandedMap[n.id] = willOpen
   computeLayout()
 }
 const getPos = (e) => { const r = canvasEl.value.getBoundingClientRect(); return { sx: e.clientX - r.left, sy: e.clientY - r.top } }
@@ -2360,14 +2389,14 @@ const onWinMove = (e) => {
   const dx = e.clientX - drag.x
   const dy = e.clientY - drag.y
   if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true
-  if (drag.moved) { panX.value = drag.px + dx; panY.value = drag.py + dy; clampPan(); requestDraw() }
+  if (drag.moved) { fastDraw = true; panX.value = drag.px + dx; panY.value = drag.py + dy; clampPan(); requestDraw() }
 }
 const onWinUp = () => {
   window.removeEventListener('mousemove', onWinMove)
   window.removeEventListener('mouseup', onWinUp)
   const d = drag
   drag = null
-  if (d && d.moved) requestDraw()
+  if (fastDraw) { fastDraw = false; requestDraw() }
   if (d && !d.moved && d.node) onNodeOpen(d.node)
 }
 const onCanvasDown = (e) => {
@@ -2411,11 +2440,12 @@ const onCanvasWheel = (e) => {
     const oldZ = zoom.value
     const nz = clampZoom(oldZ * (e.deltaY > 0 ? 0.88 : 1.14))
     if (nz === oldZ) return
-    const wx = (sx - viewState.ox) / oldZ
-    const wy = (sy - viewState.oy) / oldZ
+    const oldEZ = effZ(oldZ), newEZ = effZ(nz)
+    const wx = (sx - viewState.ox) / oldEZ
+    const wy = (sy - viewState.oy) / oldEZ
     zoom.value = nz
-    panX.value = sx - wx * nz - (canvasW - layout.width * nz) / 2
-    panY.value = sy - wy * nz - TOP_PAD
+    panX.value = sx - wx * newEZ - (canvasW - layout.width * newEZ) / 2
+    panY.value = sy - wy * newEZ - TOP_PAD
     requestDraw()
     return
   }
@@ -2441,7 +2471,8 @@ const resizeCanvas = () => {
   const r = p.getBoundingClientRect()
   canvasW = Math.max(1, Math.floor(r.width))
   canvasH = Math.max(1, Math.floor(r.height))
-  dpr = Math.min(2, window.devicePixelRatio || 1)
+  // 轻度超采样，兼顾清晰度与拖拽 / 缩放流畅度
+  dpr = Math.min(2.5, (window.devicePixelRatio || 1) * 1.25)
   el.width = Math.round(canvasW * dpr)
   el.height = Math.round(canvasH * dpr)
   applyView()
@@ -3384,7 +3415,7 @@ const resetAll = () => {
           </div>
         </div>
         <div class="graph-hint"><el-icon><InfoFilled /></el-icon>滚轮上下浏览 · 拖拽平移 · Ctrl + 滚轮缩放 · 点击节点查看详情 · 点击数字标签展开 / 收起</div>
-        <!-- 左下角图例（可收起，点击节点类型 / 任务状态切换显隐） -->
+        <!-- 左下角图例（可收起，点击节点类型切换显隐） -->
         <div v-if="F.legend" class="graph-legend" :class="{ 'is-collapsed': !legendOpen }" aria-label="图例" @mousedown.stop>
           <div class="lg-head" @click="legendOpen = !legendOpen">
             <el-icon><Collection /></el-icon>
@@ -3406,19 +3437,6 @@ const resetAll = () => {
                   :title="it.showKey ? '点击切换显隐' : ''"
                   @click="toggleLegend(it)"
                 ><i class="gl-dot" :style="{ background: it.color }" />{{ it.label }}</button>
-              </div>
-            </div>
-            <div class="lg-group">
-              <div class="lg-title">任务状态</div>
-              <div class="lg-grid">
-                <button
-                  v-for="s in TASK_STATUS"
-                  :key="s"
-                  type="button"
-                  class="lg-chip is-toggle"
-                  :class="{ 'is-off': statusFilter.length > 0 && !statusFilter.includes(s) }"
-                  @click="toggleStatus(s)"
-                ><i class="gl-dot" :style="{ background: STATUS_COLORS[s] || 'var(--td-text-color-placeholder)' }" />{{ s }}</button>
               </div>
             </div>
           </div>
