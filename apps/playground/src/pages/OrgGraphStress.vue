@@ -21,7 +21,7 @@
         <button type="button" class="sp-btn" :disabled="!graphData" @click="measureRedraw">测试重绘</button>
         <button type="button" class="sp-btn primary" @click="reload">重新生成</button>
       </div>
-      <div class="sp-tip">大图自动开启层级二分索引 / LOD（保留异形卡片轮廓、完整连线与数量圆点） / 拖动实时重绘</div>
+      <div class="sp-tip">大图自动开启层级二分索引 / LOD（保留异形卡片轮廓、完整连线与数量圆点） / 拖拽快照 CSS 合成层平移（不重绘 Canvas） / 流光点动画（精灵贴图 + 30fps 节流 + 最多 800 条边）</div>
     </div>
 
     <div class="sp-graph">

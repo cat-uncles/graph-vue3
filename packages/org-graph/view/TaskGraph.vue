@@ -105,18 +105,21 @@ const VIEWS = [
   { value: 'year', label: '按年度' },
   { value: 'status', label: '按状态' }
 ]
-const viewLabels = { type: '全部', single: '单任务展开', owner: '按负责人', dept: '按部门', year: '按年度', status: '按状态' }
+const viewLabels = { type: '全部', single: '单任务展开', school: '按单院校展开', owner: '按负责人', dept: '按部门', year: '按年度', status: '按状态' }
 const view = ref('type')
 const keywordInput = ref('')
 const keyword = ref('')
 const direction = ref('down')
 const level = ref(3) // 默认展示三级：项目 → 一级任务 → 二级任务点/目标（更深层级折叠，可展开）
 const defaultLevel = computed(() => (isProvince.value ? 1 : 3))
-// 切换全省 / 单校时重置为各自默认显示层级（全省默认仅院校，单校默认三级）；全省不支持单任务展开
+// 切换全省 / 单校时重置为各自默认显示层级（全省默认仅院校，单校默认三级）；全省不支持单任务展开，单校不支持按单院校展开
 watch(isProvince, (v) => {
   level.value = v ? 1 : 3
   if (v && view.value === 'single') view.value = 'type'
+  if (!v && view.value === 'school') view.value = 'type'
 }, { immediate: true })
+// 切到「按单院校展开」时全省默认层级为仅院校：补到三级，保证首条线可见
+watch(view, (v) => { if (v === 'school' && level.value < 3) level.value = 3 })
 const statusFilter = ref([])
 const ownerFilter = ref('')
 const show = reactive({ project: true, tasks: true, subtasks: true, points: true, outcomes: true, indicators: true, funds: true, evidence: true, owner: true, progress: true })
@@ -160,13 +163,14 @@ const owners = computed(() => [...new Set(ownerTasks.value.map((t) => t.owner).f
 const VIEWS_ALL = [
   { value: 'type', label: '全部' },
   { value: 'single', label: '单任务展开' },
+  { value: 'school', label: '按单院校展开' },
   { value: 'owner', label: '按负责人' },
   { value: 'dept', label: '按部门' },
   { value: 'year', label: '按年度' },
   { value: 'status', label: '按状态' }
 ]
-// 单任务展开只适用于单校视图（全省图谱按院校汇总，不提供该视图）
-const viewOptions = computed(() => (isProvince.value ? VIEWS_ALL.filter((v) => v.value !== 'single') : VIEWS_ALL))
+// 单任务展开只适用于单校视图，按单院校展开只适用于全省视图
+const viewOptions = computed(() => (isProvince.value ? VIEWS_ALL.filter((v) => v.value !== 'single') : VIEWS_ALL.filter((v) => v.value !== 'school')))
 const levelOptions = computed(() => (isProvince.value
   ? [
       { value: 1, label: '仅院校' },
@@ -532,6 +536,26 @@ const provStatusNodes = computed(() => STATUS_GROUPS.map((g) => {
   const entries = provEntries.value.filter((e) => e.t.status === g.key)
   return groupNode('prov-st-' + g.key, g.label, g.key === '已延期' ? '需重点关注与催办' : '一级建设任务', entries)
 }))
+// 全省「按单院校展开」：每所筛选后的院校各自作为一棵单校树，单条线展开——默认只展开首所院校及其首条一级任务，展开其他院校/同级任务时自动收起
+const provSchoolTrees = computed(() => {
+  const lv = level.value
+  return provFiltered.value.map(({ g, ctx, l1 }, si) => {
+    const sch = g.school || {}
+    const avg = l1.length ? Math.round(l1.reduce((a, t) => a + Number(t.progress || 0), 0) / l1.length) : 0
+    const taskNodes = l1.map((t, i) => buildTaskNode(t, {
+      ctx,
+      defaultExpanded: i === 0 && lv >= 3,
+      deep: lv >= 9, expandChild: false
+    }))
+    return {
+      id: 'school-' + sch.id, type: 'school', title: sch.name || '—', code: sch.code,
+      sub: `${sch.type || ''}双高 · ${sch.area || ''} · 负责人 ${sch.leader || '—'}`,
+      badge: `任务 ${l1.length} 项`, progress: show.progress ? avg : undefined,
+      sid: sch.id, ref: sch, refType: 'school', children: taskNodes,
+      defaultExpanded: si === 0 && lv >= 3
+    }
+  })
+})
 
 const hasResult = computed(() => (isProvince.value ? provFiltered.value.length > 0 : filteredL1.value.length > 0))
 
@@ -573,7 +597,7 @@ const getLevelImg = (depth, type) => {
   const url = LEVEL_ICON_URL[lv]?.[key]
   if (!url) { LEVEL_IMG[lv][key] = null; return null }
   const im = new Image()
-  im.onload = () => { requestDraw() }
+  im.onload = () => { clearCardCache(); requestDraw() }
   im.src = url
   LEVEL_IMG[lv][key] = im
   return im
@@ -612,7 +636,7 @@ const getCardImg = (n) => {
   const url = (CARD_IMG[brand] && CARD_IMG[brand][name]) || (CARD_IMG.jade && CARD_IMG.jade[name])
   if (!url) { CARD_IMG_CACHE[key] = null; return null }
   const im = new Image()
-  im.onload = () => { requestDraw() }
+  im.onload = () => { clearCardCache(); requestDraw() }
   im.src = url
   CARD_IMG_CACHE[key] = im
   return im
@@ -702,6 +726,7 @@ const treeSet = computed(() => {
   let trees = []
   if (isProvince.value) {
     if (view.value === 'type') trees = provinceRoot.value ? [provinceRoot.value] : []
+    else if (view.value === 'school') trees = provSchoolTrees.value
     else if (view.value === 'owner') trees = provOwnerNodes.value
     else if (view.value === 'dept') trees = provDeptNodes.value
     else if (view.value === 'year') trees = provYearNodes.value
@@ -1122,8 +1147,14 @@ const showTipAt = (sx, sy, text) => {
   tip.show = true
 }
 let raf = 0
+const MAX_CANVAS_PIXELS = 3.2e6
 // 拖拽平移期间使用轻量绘制（跳过融合阴影 / 圆点阴影），松手后恢复完整效果
 let fastDraw = false
+// 拖拽快照：按下拖动时把当前画面渲染到带外扩边距的离屏画布，拖动过程只做 CSS translate3d（合成层移动，不重绘）
+let dragSnap = null
+let drawCanvasOverride = null
+let skipClampPan = false
+let snapshotRender = false
 const minZoomOf = () => {
   if (!layout.width || !layout.height) return 0.12
   const b = graphBaseScale()
@@ -1147,6 +1178,7 @@ const requestDraw = () => { if (raf) return; raf = requestAnimationFrame(() => {
 const TOP_PAD = 24
 // 限制平移：缩放很小/拖拽时图谱不能被移出视口（优先保证整张图可见，其次至少保留约 35% 视口区域）
 const clampPan = () => {
+  if (skipClampPan) return
   if (!layout.width || !layout.height || !canvasW || !canvasH) return
   const z = effZ()
   const W = layout.width * z
@@ -1366,7 +1398,39 @@ const polyPoint = (pts, t) => {
   }
   return pts[pts.length - 1]
 }
+// 流光点光晕预渲染精灵（避免每帧每个流光点新建径向渐变）
+const FLOW_GLOW_CACHE = new Map()
+const getFlowGlow = (accent) => {
+  let s = FLOW_GLOW_CACHE.get(accent)
+  if (!s) {
+    s = document.createElement('canvas')
+    s.width = 32
+    s.height = 32
+    const c = s.getContext('2d')
+    const g = c.createRadialGradient(16, 16, 0, 16, 16, 16)
+    g.addColorStop(0, 'rgba(255,255,255,0.98)')
+    g.addColorStop(0.32, alphaColor(accent, 0.95))
+    g.addColorStop(0.62, alphaColor(accent, 0.35))
+    g.addColorStop(1, alphaColor(accent, 0))
+    c.fillStyle = g
+    c.beginPath()
+    c.arc(16, 16, 16, 0, Math.PI * 2)
+    c.fill()
+    c.fillStyle = '#ffffff'
+    c.beginPath()
+    c.arc(16, 16, (1.9 / 6.5) * 16, 0, Math.PI * 2)
+    c.fill()
+    FLOW_GLOW_CACHE.set(accent, s)
+  }
+  return s
+}
 // 在一条连线上画流光点（两枚错开半个周期，沿父 → 子方向流动）
+const drawFlowDotAt = (ctx, pt, accent, alpha) => {
+  ctx.save()
+  ctx.globalAlpha = alpha
+  ctx.drawImage(getFlowGlow(accent), pt.x - 6.5, pt.y - 6.5, 13, 13)
+  ctx.restore()
+}
 const drawFlowDots = (ctx, pts, p, alpha, seed) => {
   if (!F.value.flowDots) return
   const accent = p.b6 || '#16c2a3'
@@ -1375,22 +1439,7 @@ const drawFlowDots = (ctx, pts, p, alpha, seed) => {
     if (t <= 0.001 || t >= 0.999) continue
     const pt = polyPoint(pts, t)
     if (!pt) continue
-    ctx.save()
-    ctx.globalAlpha = alpha
-    const g = ctx.createRadialGradient(pt.x, pt.y, 0, pt.x, pt.y, 6.5)
-    g.addColorStop(0, 'rgba(255,255,255,0.98)')
-    g.addColorStop(0.32, alphaColor(accent, 0.95))
-    g.addColorStop(0.62, alphaColor(accent, 0.35))
-    g.addColorStop(1, alphaColor(accent, 0))
-    ctx.fillStyle = g
-    ctx.beginPath()
-    ctx.arc(pt.x, pt.y, 6.5, 0, Math.PI * 2)
-    ctx.fill()
-    ctx.fillStyle = '#ffffff'
-    ctx.beginPath()
-    ctx.arc(pt.x, pt.y, 1.9, 0, Math.PI * 2)
-    ctx.fill()
-    ctx.restore()
+    drawFlowDotAt(ctx, pt, accent, alpha)
   }
 }
 /** 屏幕坐标下的流光点（与画布缩放无关，大小保持一致） */
@@ -1402,22 +1451,7 @@ const drawFlowDotsScreen = (ctx, pts, p, alpha, seed) => {
     if (t <= 0.001 || t >= 0.999) continue
     const pt = polyPoint(pts, t)
     if (!pt) continue
-    ctx.save()
-    ctx.globalAlpha = alpha
-    const g = ctx.createRadialGradient(pt.x, pt.y, 0, pt.x, pt.y, 6.5)
-    g.addColorStop(0, 'rgba(255,255,255,0.98)')
-    g.addColorStop(0.32, alphaColor(accent, 0.95))
-    g.addColorStop(0.62, alphaColor(accent, 0.35))
-    g.addColorStop(1, alphaColor(accent, 0))
-    ctx.fillStyle = g
-    ctx.beginPath()
-    ctx.arc(pt.x, pt.y, 6.5, 0, Math.PI * 2)
-    ctx.fill()
-    ctx.fillStyle = '#ffffff'
-    ctx.beginPath()
-    ctx.arc(pt.x, pt.y, 1.9, 0, Math.PI * 2)
-    ctx.fill()
-    ctx.restore()
+    drawFlowDotAt(ctx, pt, accent, alpha)
   }
 }
 /** 屏幕坐标线段裁剪到视口外扩区域（避免超大坐标描边精度问题） */
@@ -1488,13 +1522,21 @@ const drawEdges = (ctx, p, items = layout.items, cull = null, opt = {}) => {
   ctx.lineJoin = 'round'
   ctx.lineCap = 'round'
   const isLR = direction.value === 'right'
-  const showFlow = flowActive() && !cull
   const large = !!(cull && layout.items.length > LARGE_GRAPH_LIMIT)
   if (!large) {
-    // 小图 / 导出场景：逐边圆角折线（+ 流光点），与原逻辑一致
+    // 小图 / 导出场景：逐边圆角折线（+ 流光点）；传入 cull 时跳过完全在视口外的父节点/子节点
+    const showFlow = flowActive()
+    const cm = opt.margin || 0
+    const inView = (it) => !cull || !(it.x + it.w < cull.x0 - cm || it.x > cull.x1 + cm || it.y + it.h < cull.y0 - cm || it.y > cull.y1 + cm)
     items.forEach((it, idx) => {
       const kids = it.children || []
       if (!kids.length) return
+      const pIn = inView(it)
+      if (cull && !pIn) {
+        let anyKid = false
+        for (let i = 0; i < kids.length; i++) { if (inView(kids[i])) { anyKid = true; break } }
+        if (!anyKid) return
+      }
       const alpha = it.alpha ?? 1
       ctx.globalAlpha = alpha
       const edges = []
@@ -1506,6 +1548,7 @@ const drawEdges = (ctx, p, items = layout.items, cull = null, opt = {}) => {
         const trunkX = x1 + Math.max(22, Math.min(44, (minChildX - x1) / 2 || 30))
         for (let i = 0; i < kids.length; i++) {
           const k = kids[i]
+          if (cull && !pIn && !inView(k)) continue
           const y2 = bodyCenterY(k)
           const pts = Math.abs(y1 - y2) < 0.5
             ? [{ x: x1, y: y1 }, { x: k.x, y: y2 }]
@@ -1524,6 +1567,7 @@ const drawEdges = (ctx, p, items = layout.items, cull = null, opt = {}) => {
         const busY = y1 + Math.max(28, Math.min(42, (minTop - y1) / 2 || 30))
         for (let i = 0; i < kids.length; i++) {
           const k = kids[i]
+          if (cull && !pIn && !inView(k)) continue
           const x2 = k.x + k.w / 2
           const y2 = k.y + topOver(k)
           const pts = Math.abs(x1 - x2) < 0.5
@@ -1761,16 +1805,22 @@ const drawEdges = (ctx, p, items = layout.items, cull = null, opt = {}) => {
   }
   ctx.restore()
 }
-// 流光点动画循环：开启时持续推进相位并重绘；关闭 / 卸载时停止
+// 流光点动画循环：开启时持续推进相位并重绘（约 30fps 节流，降低持续重绘开销）；关闭 / 卸载时停止
+const FLOW_FRAME_MS = 33
 const startFlow = () => {
   if (!flowActive() || flowRaf || typeof requestAnimationFrame === 'undefined') return
   flowLast = 0
+  let flowAcc = 0
   const tick = (now) => {
     if (!flowActive()) { flowRaf = 0; flowLast = 0; requestDraw(); return }
     const dt = flowLast ? Math.min(80, now - flowLast) : 16
     flowLast = now
-    flowPhase = (flowPhase + dt / FLOW_PERIOD_MS) % 1
-    requestDraw()
+    flowAcc += dt
+    if (flowAcc >= FLOW_FRAME_MS) {
+      flowPhase = (flowPhase + flowAcc / FLOW_PERIOD_MS) % 1
+      flowAcc = 0
+      requestDraw()
+    }
     flowRaf = requestAnimationFrame(tick)
   }
   flowRaf = requestAnimationFrame(tick)
@@ -1816,36 +1866,47 @@ const iconGeom = (it) => {
   return { size: 68, ix: x + 24, iy: y + 16 }
 }
 // 融合阴影：把异形卡片轮廓 + 突出的大图标画进同一张离屏画布，作为一个整体投影（图标与卡片阴影不分开）
+// 阴影模糊（shadowBlur）开销高：按（类型 / 层级 / 尺寸 / hover 色）缓存预渲染结果，每帧只做一次 drawImage
 let shadowLayer = null
 let disableCardShadow = false
+const SHADOW_CACHE = new Map()
 const drawFusedShadow = (ctx, it, st, hover) => {
   if (disableCardShadow || fastDraw) return
   const n = it.node
   const { x, y, w, h } = it
-  const isFile = n.type === 'file'
   const { size, ix, iy } = iconGeom(it)
   const y0 = y + topOver(it)
   const blur = hover ? 34 : 18
   const offY = hover ? 11 : 7
   const M = blur + offY + 11
-  const LW = Math.ceil(w + M * 2), LH = Math.ceil(h + M * 2 + 4)
-  if (!shadowLayer) shadowLayer = document.createElement('canvas')
-  if (shadowLayer.width !== LW || shadowLayer.height !== LH) { shadowLayer.width = LW; shadowLayer.height = LH }
-  const sc = shadowLayer.getContext('2d')
-  sc.clearRect(0, 0, LW, LH)
-  const lx = x - M, ly = iy - M
-  sc.fillStyle = '#ffffff'
-  cardShape(sc, M, y0 - ly, w, y + h - y0, stepH(it), notchW(it), 23)
-  sc.fill()
-  const key = isFile ? 'file' : n.type
-  const im = getLevelImg(it.depth, key)
-  if (im && im.complete && im.naturalWidth) sc.drawImage(im, ix - lx, iy - ly, size, size)
-  ctx.save()
-  ctx.shadowColor = hover ? alphaColor(st.accent, 0.42) : 'rgba(16, 24, 40, 0.16)'
-  ctx.shadowBlur = blur
-  ctx.shadowOffsetY = offY
-  ctx.drawImage(shadowLayer, lx, ly)
-  ctx.restore()
+  const LW = Math.ceil(w + M * 2), LH = Math.ceil(h + M * 2 + 4 + blur)
+  const iconKey = n.type === 'file' ? 'file' : n.type
+  const im = getLevelImg(it.depth, iconKey)
+  const iconReady = !!(im && im.complete && im.naturalWidth)
+  const key = iconKey + '|' + it.depth + '|' + w + 'x' + h + '|' + (hover ? st.accent : '') + '|' + (iconReady ? '1' : '0')
+  let cached = SHADOW_CACHE.get(key)
+  if (!cached) {
+    if (!shadowLayer) shadowLayer = document.createElement('canvas')
+    if (shadowLayer.width !== LW || shadowLayer.height !== LH) { shadowLayer.width = LW; shadowLayer.height = LH }
+    const sc = shadowLayer.getContext('2d')
+    sc.clearRect(0, 0, LW, LH)
+    const lx = x - M, ly = iy - M
+    sc.fillStyle = '#ffffff'
+    cardShape(sc, M, y0 - ly, w, y + h - y0, stepH(it), notchW(it), 23)
+    sc.fill()
+    if (iconReady) sc.drawImage(im, ix - lx, iy - ly, size, size)
+    cached = document.createElement('canvas')
+    cached.width = LW
+    cached.height = LH
+    const cc = cached.getContext('2d')
+    cc.shadowColor = hover ? alphaColor(st.accent, 0.42) : 'rgba(16, 24, 40, 0.16)'
+    cc.shadowBlur = blur
+    cc.shadowOffsetY = offY
+    cc.drawImage(shadowLayer, 0, 0)
+    if (SHADOW_CACHE.size > 200) SHADOW_CACHE.clear()
+    SHADOW_CACHE.set(key, cached)
+  }
+  ctx.drawImage(cached, x - M, iy - M)
 }
 // 异形卡片插图：右侧 3D 插图（现有主题素材）；返回占位与绘制信息
 const cardImgGeom = (it, y0) => {
@@ -2018,6 +2079,66 @@ const drawCard = (ctx, it, p, hover) => {
   }
 }
 
+// ---------- 卡片位图缓存 ----------
+// 拖拽平移 / 流光点动画 / hover 时不再重复绘制渐变、文字与阴影：按当前缩放倍率把整张卡片（含阴影）预渲染成位图，后续每帧只做 drawImage
+const CARD_PAD = 120
+const CARD_CACHE = new Map()
+const CARD_CACHE_MAX_PX = 16e6
+let cardCacheScale = 0
+let cardCachePx = 0
+const clearCardCache = () => {
+  CARD_CACHE.clear()
+  cardCachePx = 0
+}
+const ensureCardEntry = (it, p, hover) => {
+  const scale = viewState.z * dpr
+  if (!scale || scale <= 0) return null
+  // 缓存 key 带缩放倍率（交互降采样 1x 与静止高清倍率可共存，避免来回清缓存重建）
+  const key = scale.toFixed(4) + '|' + it.node.id + '|' + (hover ? 'h' : 'n') + '|' + (it.node.type || '') + '|' + (it.depth || 0)
+  let entry = CARD_CACHE.get(key)
+  if (!entry || entry.w !== it.w || entry.h !== it.h) {
+    const fake = { node: it.node, id: it.id, x: 0, y: 0, w: it.w, h: it.h, depth: it.depth, alpha: 1 }
+    const bw = Math.max(1, Math.ceil((it.w + CARD_PAD * 2) * scale))
+    const bh = Math.max(1, Math.ceil((it.h + CARD_PAD * 2) * scale))
+    const cv = document.createElement('canvas')
+    cv.width = bw
+    cv.height = bh
+    const c2 = cv.getContext('2d')
+    c2.setTransform(scale, 0, 0, scale, CARD_PAD * scale, CARD_PAD * scale)
+    // 缓存始终按完整效果（含阴影）绘制，拖拽时直接复用
+    const prevFast = fastDraw, prevDisable = disableCardShadow
+    fastDraw = false
+    disableCardShadow = false
+    const savedRegions = textRegions.splice(0, textRegions.length)
+    drawCard(c2, fake, p, hover)
+    const rel = textRegions.splice(0, textRegions.length)
+    for (let i = 0; i < savedRegions.length; i++) textRegions.push(savedRegions[i])
+    fastDraw = prevFast
+    disableCardShadow = prevDisable
+    entry = { canvas: cv, w: it.w, h: it.h, regions: rel, px: bw * bh }
+    while (cardCachePx + entry.px > CARD_CACHE_MAX_PX && CARD_CACHE.size) {
+      const k0 = CARD_CACHE.keys().next().value
+      const e0 = CARD_CACHE.get(k0)
+      CARD_CACHE.delete(k0)
+      cardCachePx -= e0.px
+    }
+    CARD_CACHE.set(key, entry)
+    cardCachePx += entry.px
+  }
+  return entry
+}
+// 设备像素 1:1 贴图（整数坐标 + 不缩放），避免每帧对卡片位图做双线性缩放
+const blitCardEntry = (ctx, it, entry) => {
+  const sx = viewState.ox + (it.x - CARD_PAD) * viewState.z
+  const sy = viewState.oy + (it.y - CARD_PAD) * viewState.z
+  ctx.drawImage(entry.canvas, Math.round(sx * dpr), Math.round(sy * dpr))
+  const regs = entry.regions
+  for (let i = 0; i < regs.length; i++) {
+    const r = regs[i]
+    textRegions.push({ x: it.x + r.x, y: it.y + r.y, w: r.w, h: r.h, text: r.text })
+  }
+}
+
 // ---------- 主绘制（小图走完整卡片；大图按屏幕尺寸 LOD，但始终保留异形卡片轮廓与完整连线几何） ----------
 /** 大图数量圆点在屏幕坐标系中的几何（绘制与命中检测共用同一份口径） */
 const toggleBadgeMetrics = (it, z) => {
@@ -2138,8 +2259,9 @@ const drawLodCard = (ctx, it, z, detail) => {
   }
 }
 const draw = () => {
+  if (dragSnap && !snapshotRender) return
   const t0 = typeof performance !== 'undefined' ? performance.now() : 0
-  const el = canvasEl.value
+  const el = drawCanvasOverride || canvasEl.value
   if (!el) return
   const ctx = el.getContext('2d')
   const items = layout.items
@@ -2156,21 +2278,54 @@ const draw = () => {
   const p = readPal()
   applyView()
   const z = viewState.z
+  const vx0 = -viewState.ox / z
+  const vy0 = -viewState.oy / z
+  const vx1 = (canvasW - viewState.ox) / z
+  const vy1 = (canvasH - viewState.oy) / z
+  const cull = { x0: vx0, y0: vy0, x1: vx1, y1: vy1 }
+  const cardW = 365 * z
+  // 卡片在屏幕上过小（或节点数超过大图阈值）时走 LOD 简化绘制，避免缩小时绘制大量不可读文字
+  const lod = large || cardW < 40
   ctx.save()
   ctx.translate(viewState.ox, viewState.oy)
   ctx.scale(z, z)
-  if (!large) {
-    drawEdges(ctx, p)
-    items.forEach((it) => { ctx.save(); ctx.globalAlpha = it.alpha ?? 1; drawCard(ctx, it, p, it.id === hoverId.value); ctx.restore() })
-    items.forEach((it) => { ctx.save(); ctx.globalAlpha = it.alpha ?? 1; drawToggle(ctx, it, p); ctx.restore() })
+  if (!lod) {
+    // 视口裁剪：只绘制视口内的卡片 / 圆点 / 连线（小图同样受益，避免整棵树每帧全量重绘）
+    const M = Math.max(110, 120 / z)
+    const vis = []
+    for (let i = 0; i < total; i++) {
+      const it = items[i]
+      const al = it.alpha === undefined ? 1 : it.alpha
+      if (al <= 0.01) continue
+      if (it.x + it.w < vx0 - M || it.x > vx1 + M || it.y + it.h < vy0 - M || it.y > vy1 + M) continue
+      vis.push(it)
+    }
+    drawEdges(ctx, p, items, cull, { margin: M })
+    ctx.restore()
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    for (let i = 0; i < vis.length; i++) {
+      const it = vis[i]
+      const entry = ensureCardEntry(it, p, it.id === hoverId.value)
+      const al = it.alpha ?? 1
+      if (entry) {
+        if (al !== 1) ctx.globalAlpha = al
+        blitCardEntry(ctx, it, entry)
+        if (al !== 1) ctx.globalAlpha = 1
+      } else {
+        ctx.save(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.translate(viewState.ox, viewState.oy); ctx.scale(z, z); ctx.globalAlpha = al; drawCard(ctx, it, p, it.id === hoverId.value); ctx.restore()
+      }
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    ctx.save()
+    ctx.translate(viewState.ox, viewState.oy)
+    ctx.scale(z, z)
+    for (let i = 0; i < vis.length; i++) {
+      const it = vis[i]
+      ctx.save(); ctx.globalAlpha = it.alpha ?? 1; drawToggle(ctx, it, p); ctx.restore()
+    }
     drawExitItems(ctx, p, z, 0, false)
+    ctx.restore()
   } else {
-    const vx0 = -viewState.ox / z
-    const vy0 = -viewState.oy / z
-    const vx1 = (canvasW - viewState.ox) / z
-    const vy1 = (canvasH - viewState.oy) / z
-    const cull = { x0: vx0, y0: vy0, x1: vx1, y1: vy1 }
-    const cardW = 365 * z
     const tier = cardW >= 150 ? 0 : (cardW >= 40 ? 1 : (cardW >= 1.5 ? 2 : 3))
     // 连线始终绘制（完整几何；高扇出父节点共享干线/母线；只做视口裁剪）
     const visItems = tier < 3 ? collectVisibleItems(cull, direction.value === 'right') : null
@@ -2244,8 +2399,8 @@ const draw = () => {
     }
     drawExitItems(ctx, p, z, tier, true)
   }
-  ctx.restore()
-  drawMini()
+  if (lod) ctx.restore()
+  if (!snapshotRender) drawMini()
   lastDrawMs = (typeof performance !== 'undefined' ? performance.now() : 0) - t0
 }
 
@@ -2370,11 +2525,18 @@ const toggleNode = (n) => {
   cancelViewAnim()
   animAnchor = captureAnchor()
   const willOpen = !isExpanded(n)
-  // 单任务展开模式：同一个层级的任务只允许展开一个，展开新任务时自动收起其他任务
-  if (view.value === 'single' && n.type === 'task' && willOpen) {
+  // 单条线展开：单任务展开 / 按单院校展开模式下，同层级（任务按 ref.level、院校按 school）只允许展开一个，展开新的自动收起其他
+  const singleLineView = view.value === 'single' || view.value === 'school'
+  if (singleLineView && willOpen && n.type === 'task') {
     const lvl = n.ref?.level
     const walk = (node) => {
       if (node.type === 'task' && node.id !== n.id && node.ref?.level === lvl) expandedMap[node.id] = false
+      if (node.children) node.children.forEach(walk)
+    }
+    treeSet.value.forEach(walk)
+  } else if (view.value === 'school' && willOpen && n.type === 'school') {
+    const walk = (node) => {
+      if (node.type === 'school' && node.id !== n.id) expandedMap[node.id] = false
       if (node.children) node.children.forEach(walk)
     }
     treeSet.value.forEach(walk)
@@ -2383,20 +2545,86 @@ const toggleNode = (n) => {
   computeLayout()
 }
 const getPos = (e) => { const r = canvasEl.value.getBoundingClientRect(); return { sx: e.clientX - r.left, sy: e.clientY - r.top } }
+// 拖拽快照：带 ±40% 视口外扩边距渲染当前画面，拖动时仅更新快照画布的 CSS transform（60fps 跟手），松手或超出安全边距时才重绘
+const dropDragSnapshot = () => {
+  const s = dragSnap
+  if (!s) return
+  dragSnap = null
+  if (s.el && s.el.parentNode) s.el.parentNode.removeChild(s.el)
+  if (canvasEl.value) canvasEl.value.style.visibility = ''
+}
+const buildDragSnapshot = () => {
+  const el = canvasEl.value
+  if (!el || !canvasW || !canvasH) return false
+  // 大图外扩边距更大（±50% 视口），减少拖动过程中重建快照次数；小图 ±25%
+  const frac = layout.items.length > LARGE_GRAPH_LIMIT ? 0.5 : 0.25
+  const mx = Math.max(1, Math.round(canvasW * frac))
+  const my = Math.max(1, Math.round(canvasH * frac))
+  const W = canvasW + mx * 2
+  const H = canvasH + my * 2
+  // 拖拽快照按 CSS 1x 分辨率渲染（高 DPI 屏拖动时像素数降至 1/4，合成层移动更流畅），松手后恢复主画布高清重绘
+  const snapDpr = Math.min(dpr, 1)
+  let s = dragSnap
+  if (!s) {
+    const cv = document.createElement('canvas')
+    cv.className = 'graph-cv-snap'
+    cv.style.cssText = 'position:absolute;pointer-events:none;display:block;left:0;top:0;'
+    el.insertAdjacentElement('afterend', cv)
+    s = dragSnap = { el: cv, mx, my, panX0: 0, panY0: 0 }
+  }
+  const cv = s.el
+  // 尺寸不变时不要重新赋值 width/height（会清空画布并触发纹理重建/整帧上传）
+  const pw = Math.max(1, Math.round(W * snapDpr))
+  const ph = Math.max(1, Math.round(H * snapDpr))
+  if (cv.width !== pw) cv.width = pw
+  if (cv.height !== ph) cv.height = ph
+  cv.style.width = W + 'px'
+  cv.style.height = H + 'px'
+  cv.style.left = -mx + 'px'
+  cv.style.top = -my + 'px'
+  cv.style.transform = 'translate3d(0,0,0)'
+  s.mx = mx; s.my = my
+  s.panX0 = panX.value
+  s.panY0 = panY.value
+  const saveW = canvasW, saveH = canvasH, savePanY = panY.value, saveDpr = dpr
+  const saveOverride = drawCanvasOverride, saveSkip = skipClampPan, saveSnap = snapshotRender
+  canvasW = W; canvasH = H; panY.value = savePanY + my; dpr = snapDpr
+  drawCanvasOverride = cv; skipClampPan = true; snapshotRender = true
+  try { draw() } finally {
+    canvasW = saveW; canvasH = saveH; panY.value = savePanY; dpr = saveDpr
+    drawCanvasOverride = saveOverride; skipClampPan = saveSkip; snapshotRender = saveSnap
+  }
+  el.style.visibility = 'hidden'
+  return true
+}
 let drag = null
 const onWinMove = (e) => {
   if (!drag) return
   const dx = e.clientX - drag.x
   const dy = e.clientY - drag.y
   if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true
-  if (drag.moved) { fastDraw = true; panX.value = drag.px + dx; panY.value = drag.py + dy; clampPan(); requestDraw() }
+  if (!drag.moved) return
+  fastDraw = true
+  panX.value = drag.px + dx
+  panY.value = drag.py + dy
+  clampPan()
+  if (!dragSnap) buildDragSnapshot()
+  if (dragSnap) {
+    const ddx = panX.value - dragSnap.panX0
+    const ddy = panY.value - dragSnap.panY0
+    if (Math.abs(ddx) > dragSnap.mx * 0.8 || Math.abs(ddy) > dragSnap.my * 0.8) buildDragSnapshot()
+    else dragSnap.el.style.transform = 'translate3d(' + ddx + 'px,' + ddy + 'px,0)'
+    return
+  }
+  requestDraw()
 }
 const onWinUp = () => {
   window.removeEventListener('mousemove', onWinMove)
   window.removeEventListener('mouseup', onWinUp)
   const d = drag
   drag = null
-  if (fastDraw) { fastDraw = false; requestDraw() }
+  if (dragSnap) { dropDragSnapshot(); fastDraw = false; requestDraw() }
+  else if (fastDraw) { fastDraw = false; requestDraw() }
   if (d && !d.moved && d.node) onNodeOpen(d.node)
 }
 const onCanvasDown = (e) => {
@@ -2433,6 +2661,7 @@ const onCanvasLeave = () => { hoverId.value = ''; hoverToggle.value = false; hid
 const onCanvasWheel = (e) => {
   hideTip()
   cancelViewAnim()
+  if (dragSnap) { dropDragSnapshot(); fastDraw = false }
   const mult = e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? canvasH : 1)
   if (e.ctrlKey || e.metaKey) {
     e.preventDefault()
@@ -2464,6 +2693,7 @@ const onCanvasWheel = (e) => {
 let ro = null
 let mo = null
 const resizeCanvas = () => {
+  if (dragSnap) dropDragSnapshot()
   const el = canvasEl.value
   if (!el) return
   const p = el.parentElement
@@ -2471,8 +2701,10 @@ const resizeCanvas = () => {
   const r = p.getBoundingClientRect()
   canvasW = Math.max(1, Math.floor(r.width))
   canvasH = Math.max(1, Math.floor(r.height))
-  // 轻度超采样，兼顾清晰度与拖拽 / 缩放流畅度
-  dpr = Math.min(2.5, (window.devicePixelRatio || 1) * 1.25)
+  // 轻度超采样，兼顾清晰度与拖拽 / 缩放流畅度；同时限制画布总像素（高分屏/大窗口防止背板过大导致整体卡顿）
+  const wantDpr = Math.min(2.5, (window.devicePixelRatio || 1) * 1.25)
+  const area = Math.max(1, canvasW * canvasH)
+  dpr = Math.max(0.75, Math.min(wantDpr, Math.sqrt(MAX_CANVAS_PIXELS / area)))
   el.width = Math.round(canvasW * dpr)
   el.height = Math.round(canvasH * dpr)
   applyView()
@@ -2480,6 +2712,7 @@ const resizeCanvas = () => {
 const onResizeWin = () => { resizeCanvas(); requestDraw() }
 
 watch(treeSet, (trees) => {
+  clearCardCache()
   resetExpansion(trees)
   nextTick(() => { computeLayout(); fitView(); requestDraw() })
 }, { immediate: true })
@@ -2499,7 +2732,7 @@ onMounted(() => {
   }
   window.addEventListener('resize', onResizeWin)
   if (typeof MutationObserver !== 'undefined') {
-    mo = new MutationObserver(() => { PAL = null; requestDraw() })
+    mo = new MutationObserver(() => { PAL = null; clearCardCache(); requestDraw() })
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-brand'] })
   }
   window.__graphDebug = {
@@ -2522,14 +2755,17 @@ onMounted(() => {
   if (F.value.flowDots) startFlow()
 })
 watch(() => [F.value.flowDots, F.value.cardImages], ([flow]) => {
+  clearCardCache()
   if (flow) startFlow()
   else stopFlow()
   requestDraw()
 })
 onBeforeUnmount(() => {
+  dropDragSnapshot()
   document.removeEventListener('pointerdown', onDocClick)
   document.removeEventListener('fullscreenchange', onGraphFsChange)
   cancelExitAnim()
+  clearCardCache()
   stopFlow()
   stopLayoutAnim()
   cancelViewAnim()
@@ -3902,7 +4138,7 @@ const resetAll = () => {
 .gt-pop {
   position: absolute; top: calc(100% + 8px); right: 0; z-index: 13; width: 236px;
   display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 14px;
-  background: rgba(255, 255, 255, .96); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+  background: rgba(255, 255, 255, .96);
   border: 1px solid color-mix(in srgb, var(--td-brand-color-3) 50%, #fff);
   box-shadow: 0 16px 36px -20px rgba(16, 24, 40, .38), inset 0 1px 0 #fff;
 }
@@ -3956,7 +4192,7 @@ const resetAll = () => {
   width: 190px; border-radius: 16px;
   background: rgba(255, 255, 255, .94); border: 1px solid color-mix(in srgb, var(--td-brand-color-3) 45%, #fff);
   box-shadow: 0 16px 36px -22px rgba(16, 24, 40, .35), inset 0 1px 0 #fff; overflow: hidden;
-  cursor: default; user-select: none; -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  cursor: default; user-select: none;
 }
 .lg-head {
   display: flex; align-items: center; gap: 7px; height: 42px; box-sizing: border-box; padding: 0 12px;
@@ -3988,7 +4224,6 @@ const resetAll = () => {
   background: rgba(255, 255, 255, .94); color: var(--ink-2);
   font: 600 14px/1 var(--td-font-family); cursor: pointer;
   box-shadow: 0 12px 26px -16px rgba(16, 24, 40, .38), inset 0 1px 0 #fff;
-  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
   transition: color .16s, background .16s, transform .16s;
 }
 .graph-switch-btn:hover { color: var(--td-brand-color-8); background: #fff; transform: translateX(-50%) translateY(-1px); }
@@ -4001,7 +4236,7 @@ const resetAll = () => {
   width: 244px; border-radius: 16px;
   background: rgba(255, 255, 255, .94); border: 1px solid color-mix(in srgb, var(--td-brand-color-3) 45%, #fff);
   box-shadow: 0 16px 36px -22px rgba(16, 24, 40, .35), inset 0 1px 0 #fff; overflow: hidden;
-  cursor: default; user-select: none; -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  cursor: default; user-select: none;
 }
 .minimap-card .lg-head { background: linear-gradient(120deg, #fff 40%, var(--td-brand-color-1)); }
 .mm-body { padding: 6px 8px 8px; }
@@ -4022,7 +4257,7 @@ const resetAll = () => {
   display: inline-flex; align-items: flex-start; gap: 6px; line-height: 1.5;
   padding: 7px 14px; border-radius: 16px; background: rgba(255, 255, 255, .9);
   border: 1px solid #eaf0f5; box-shadow: 0 4px 10px -8px rgba(16, 24, 40, .25);
-  font-size: 16px; color: var(--ink-3); pointer-events: none; backdrop-filter: blur(6px);
+  font-size: 16px; color: var(--ink-3); pointer-events: none;
 }
 .graph-stage {
   position: absolute; left: 50%; top: 0; padding: 41px 34px 55px;
