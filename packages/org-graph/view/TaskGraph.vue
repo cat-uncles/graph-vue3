@@ -12,7 +12,10 @@ import SgDrawer from './components/SgDrawer.vue'
 import ElButton from './components/ui/ElButton.vue'
 import ElIcon from './components/ui/ElIcon.vue'
 import ElCheckbox from './components/ui/ElCheckbox.vue'
-import { Sort, Fold, User, OfficeBuilding, InfoFilled, ZoomOut, ZoomIn, Aim, Close, Document, Download, Setting, Upload } from './components/ui/icons.js'
+import ElInput from './components/ui/ElInput.vue'
+import ElSelect from './components/ui/ElSelect.vue'
+import ElOption from './components/ui/ElOption.vue'
+import { Sort, Fold, User, OfficeBuilding, InfoFilled, ZoomOut, ZoomIn, Aim, Close, Document, Download, Setting, Upload, Collection, ArrowDown, MapLocation, Fullscreen, FullscreenExit } from './components/ui/icons.js'
 import { normalizeFeatures } from '../core/config/features.js'
 import GraphExportSimpleDialog from './export/GraphExportSimpleDialog.vue'
 import { graphToSources, selectionToGraph, canvasToBlob } from '../core/export/adapters.js'
@@ -95,34 +98,80 @@ const tasksByParent = computed(() => {
 
 // ---------- 状态 ----------
 const VIEWS = [
-  { value: 'type', label: '按目标类型分组' },
+  { value: 'type', label: '全部' },
   { value: 'owner', label: '按负责人' },
   { value: 'dept', label: '按部门' },
   { value: 'year', label: '按年度' },
   { value: 'status', label: '按状态' }
 ]
-const viewLabels = { type: '按目标类型', owner: '按负责人', dept: '按部门', year: '按年度', status: '按状态' }
+const viewLabels = { type: '全部', owner: '按负责人', dept: '按部门', year: '按年度', status: '按状态' }
 const view = ref('type')
-watch(isProvince, (v) => { if (v) view.value = 'type' }, { immediate: true })
 const keywordInput = ref('')
 const keyword = ref('')
 const direction = ref('down')
 const level = ref(3) // 默认展示三级：项目 → 一级任务 → 二级任务点/目标（更深层级折叠，可展开）
+const defaultLevel = computed(() => (isProvince.value ? 1 : 3))
+// 切换全省 / 单校时重置为各自默认显示层级（全省默认仅院校，单校默认三级）
+watch(isProvince, (v) => { level.value = v ? 1 : 3 }, { immediate: true })
 const statusFilter = ref([])
 const ownerFilter = ref('')
-const show = reactive({ points: true, outcomes: true, indicators: true, funds: true, evidence: true, owner: true, progress: true })
+const show = reactive({ project: true, tasks: true, subtasks: true, points: true, outcomes: true, indicators: true, funds: true, evidence: true, owner: true, progress: true })
+
+// 右上角工具栏 / 图例 / 鸟瞰图浮层状态
+const legendOpen = ref(false)
+const miniOpen = ref(false)
+const filterOpen = ref(false)
+const settingOpen = ref(false)
+const topbarRef = ref(null)
+const graphRootRef = ref(null)
+const isGraphFs = ref(false)
+const toggleGraphFs = async () => {
+  try {
+    if (!document.fullscreenElement) await graphRootRef.value?.requestFullscreen?.()
+    else await document.exitFullscreen?.()
+  } catch (e) { /* ignore */ }
+}
+const onGraphFsChange = () => {
+  isGraphFs.value = document.fullscreenElement === graphRootRef.value
+  nextTick(() => { resizeCanvas(); requestDraw() })
+}
+const filterCount = computed(() => statusFilter.value.length + (ownerFilter.value ? 1 : 0))
+const settingCount = computed(() => (view.value !== 'type' ? 1 : 0) + (level.value !== defaultLevel.value ? 1 : 0) + (direction.value !== 'down' ? 1 : 0))
+const resetFilters = () => { statusFilter.value = []; ownerFilter.value = '' }
+const toggleFilter = () => { filterOpen.value = !filterOpen.value; if (filterOpen.value) settingOpen.value = false }
+const toggleSetting = () => { settingOpen.value = !settingOpen.value; if (settingOpen.value) filterOpen.value = false }
+const onDocClick = (e) => {
+  const t = e.target
+  if (topbarRef.value && topbarRef.value.contains(t)) return
+  if (t && t.closest && t.closest('.el-popper, .el-select__popper, .el-select-dropdown, .el-select-dropdown__wrap, .el-select-dropdown__list')) return
+  filterOpen.value = false
+  settingOpen.value = false
+}
+// 清空搜索框时同步清空已生效关键词（不触发整图重建，直到回车 / 失焦）
+watch(keywordInput, (v) => { if (!v) keyword.value = '' })
 
 const viewLabel = computed(() => viewLabels[view.value] || '任务图谱')
 const ownerTasks = computed(() => (isProvince.value ? provSchools.value.flatMap((g) => (g.tasks || []).filter((t) => t.level === 1)) : allTasks.value.filter((t) => t.level === 1)))
 const owners = computed(() => [...new Set(ownerTasks.value.map((t) => t.owner).filter(Boolean))])
 const VIEWS_ALL = [
-  { value: 'type', label: '按目标类型分组' },
+  { value: 'type', label: '全部' },
   { value: 'owner', label: '按负责人' },
   { value: 'dept', label: '按部门' },
   { value: 'year', label: '按年度' },
   { value: 'status', label: '按状态' }
 ]
-const viewOptions = computed(() => (isProvince.value ? VIEWS_ALL.slice(0, 1) : VIEWS_ALL))
+const viewOptions = computed(() => VIEWS_ALL)
+const levelOptions = computed(() => (isProvince.value
+  ? [
+      { value: 1, label: '仅院校' },
+      { value: 3, label: '院校 + 一级任务' },
+      { value: 9, label: '全部层级' }
+    ]
+  : [
+      { value: 1, label: '仅一级任务' },
+      { value: 3, label: '三级（默认）' },
+      { value: 9, label: '全部层级' }
+    ]))
 
 const applyKeyword = () => { keyword.value = keywordInput.value.trim() }
 const onKeywordInput = () => { if (!keywordInput.value) keyword.value = '' }
@@ -367,12 +416,13 @@ const provinceRoot = computed(() => {
     const sch = g.school || {}
     const tasks = ctx.tasks
     const avg = l1.length ? Math.round(l1.reduce((a, t) => a + Number(t.progress || 0), 0) / l1.length) : 0
-    const taskNodes = l1.map((t) => buildTaskNode(t, { ctx, defaultExpanded: false, deep: false, expandChild: false }))
+    const lv = level.value
+    const taskNodes = l1.map((t) => buildTaskNode(t, { ctx, defaultExpanded: lv >= 9, deep: lv >= 9, expandChild: false }))
     return {
       id: 'school-' + sch.id, type: 'school', title: sch.name || '—', code: sch.code,
       sub: `${sch.type || ''}双高 · ${sch.area || ''} · 负责人 ${sch.leader || '—'}`,
       badge: `任务 ${l1.length} 项`, progress: show.progress ? avg : undefined,
-      sid: sch.id, ref: sch, refType: 'school', children: taskNodes, defaultExpanded: false
+      sid: sch.id, ref: sch, refType: 'school', children: taskNodes, defaultExpanded: lv >= 3
     }
   })
   const allL1 = groups.flatMap((x) => x.l1)
@@ -385,14 +435,20 @@ const provinceRoot = computed(() => {
   }
 })
 
-const groupNode = (id, title, sub, tasks, expandFirst = false) => ({
-  id, type: 'group', title, sub, badge: `${tasks.length} 项`,
-  children: tasks.map((t) => buildTaskNode(t, {
-    defaultExpanded: level.value >= 3 || expandFirst || !!keyword.value || statusFilter.value.length > 0 || !!ownerFilter.value,
-    deep: level.value >= 9, expandChild: false
-  })),
-  defaultExpanded: true
-})
+// 分组节点：entries = [{ t, ctx }]（ctx 缺省时使用当前单校上下文；全省视图按院校传入各自 ctx）
+const groupNode = (id, title, sub, entries, expandFirst = false) => {
+  const filtering = !!keyword.value || statusFilter.value.length > 0 || !!ownerFilter.value
+  const fallbackCtx = entries.some((e) => !e.ctx) ? defaultCtx() : null
+  return {
+    id, type: 'group', title, sub, badge: `${entries.length} 项`,
+    children: entries.map((e) => buildTaskNode(e.t, {
+      ctx: e.ctx || fallbackCtx,
+      defaultExpanded: level.value >= 3 || expandFirst || filtering,
+      deep: level.value >= 9, expandChild: false
+    })),
+    defaultExpanded: true
+  }
+}
 
 // 按负责人 / 部门
 const ownerGroups = computed(() => {
@@ -404,7 +460,7 @@ const selectedOwner = ref('')
 watch(ownerGroups, (g) => { if (!g.some((x) => x.key === selectedOwner.value)) selectedOwner.value = g[0]?.key || '' }, { immediate: true })
 const ownerGroupNode = computed(() => {
   const g = ownerGroups.value.find((x) => x.key === selectedOwner.value)
-  return g ? groupNode('grp-owner', `负责人 · ${g.key}`, `一级建设任务 ${g.tasks.length} 项`, g.tasks, true) : null
+  return g ? groupNode('grp-owner', `负责人 · ${g.key}`, `一级建设任务 ${g.tasks.length} 项`, g.tasks.map((t) => ({ t })), true) : null
 })
 
 const deptGroups = computed(() => {
@@ -416,7 +472,7 @@ const selectedDept = ref('')
 watch(deptGroups, (g) => { if (!g.some((x) => x.key === selectedDept.value)) selectedDept.value = g[0]?.key || '' }, { immediate: true })
 const deptGroupNode = computed(() => {
   const g = deptGroups.value.find((x) => x.key === selectedDept.value)
-  return g ? groupNode('grp-dept', `负责部门 · ${g.key}`, `一级建设任务 ${g.tasks.length} 项`, g.tasks, true) : null
+  return g ? groupNode('grp-dept', `负责部门 · ${g.key}`, `一级建设任务 ${g.tasks.length} 项`, g.tasks.map((t) => ({ t })), true) : null
 })
 
 // 按年度（按一级任务序号循环分配 2025 / 2026 / 2027，与原型一致）
@@ -426,7 +482,7 @@ const yearNodes = computed(() => YEARS.map((y) => {
     const idx = allTasks.value.filter((x) => x.level === 1).findIndex((x) => x.id === t.id)
     return 2025 + (idx % 3) === y
   })
-  return groupNode('grp-year-' + y, `${y} 年度`, `建设任务 ${tasks.length} 项`, tasks)
+  return groupNode('grp-year-' + y, `${y} 年度`, `建设任务 ${tasks.length} 项`, tasks.map((t) => ({ t })))
 }))
 
 // 按状态
@@ -438,7 +494,36 @@ const STATUS_GROUPS = [
 ]
 const statusNodes = computed(() => STATUS_GROUPS.map((g) => {
   const tasks = filteredL1.value.filter((t) => t.status === g.key)
-  return groupNode('grp-st-' + g.key, g.label, g.key === '已延期' ? '需重点关注与催办' : '一级建设任务', tasks)
+  return groupNode('grp-st-' + g.key, g.label, g.key === '已延期' ? '需重点关注与催办' : '一级建设任务', tasks.map((t) => ({ t })))
+}))
+
+// 全省视图（按负责人 / 部门 / 年度 / 状态）：把各院校筛选后的一级任务汇总分组，每项携带各自院校 ctx
+const provEntries = computed(() => {
+  const out = []
+  const groups = provFiltered.value
+  for (let i = 0; i < groups.length; i++) {
+    const { ctx, l1 } = groups[i]
+    for (let j = 0; j < l1.length; j++) out.push({ t: l1[j], ctx })
+  }
+  return out
+})
+const provOwnerNodes = computed(() => {
+  const map = new Map()
+  provEntries.value.forEach((e) => { const k = e.t.owner || '未指定'; if (!map.has(k)) map.set(k, []); map.get(k).push(e) })
+  return [...map.entries()].map(([k, entries]) => groupNode('prov-owner-' + k, `负责人 · ${k}`, `一级建设任务 ${entries.length} 项`, entries))
+})
+const provDeptNodes = computed(() => {
+  const map = new Map()
+  provEntries.value.forEach((e) => { const k = ownerDept(e.t.owner); if (!map.has(k)) map.set(k, []); map.get(k).push(e) })
+  return [...map.entries()].map(([k, entries]) => groupNode('prov-dept-' + k, `负责部门 · ${k}`, `一级建设任务 ${entries.length} 项`, entries))
+})
+const provYearNodes = computed(() => YEARS.map((y, yi) => {
+  const entries = provEntries.value.filter((e, idx) => idx % 3 === yi)
+  return groupNode('prov-year-' + y, `${y} 年度`, `建设任务 ${entries.length} 项`, entries)
+}))
+const provStatusNodes = computed(() => STATUS_GROUPS.map((g) => {
+  const entries = provEntries.value.filter((e) => e.t.status === g.key)
+  return groupNode('prov-st-' + g.key, g.label, g.key === '已延期' ? '需重点关注与催办' : '一级建设任务', entries)
 }))
 
 const hasResult = computed(() => (isProvince.value ? provFiltered.value.length > 0 : filteredL1.value.length > 0))
@@ -527,17 +612,23 @@ const getCardImg = (n) => {
 }
 // 左下角图例条目（颜色与卡片层级 / 顶部图例一致）
 const LEGEND_ITEMS = [
-  { key: 'project', label: '建设项目', color: levelStyle(0).accent },
+  { key: 'project', label: '建设项目', color: levelStyle(0).accent, showKey: 'project' },
   { key: 'school', label: '院校', color: levelStyle(1).accent },
   { key: 'group', label: '分组', color: levelStyle(0).accent },
-  { key: 'task1', label: '一级任务', color: levelStyle(1).accent },
-  { key: 'task2', label: '二级任务点', color: levelStyle(2).accent },
+  { key: 'task1', label: '一级任务', color: levelStyle(1).accent, showKey: 'tasks' },
+  { key: 'task2', label: '二级任务点', color: levelStyle(2).accent, showKey: 'subtasks' },
   { key: 'point', label: '任务要点', color: 'var(--td-brand-color-4)', showKey: 'points' },
   { key: 'outcome', label: '标志性成果', color: 'var(--td-brand-color-7)', showKey: 'outcomes' },
   { key: 'indicator', label: '绩效目标', color: 'var(--td-brand-color-5)', showKey: 'indicators' },
   { key: 'fund', label: '建设资金', color: 'var(--td-brand-color-8)', showKey: 'funds' },
   { key: 'file', label: '佐证材料', color: 'var(--td-text-color-placeholder)', showKey: 'evidence' }
 ]
+const STATUS_COLORS = {
+  未开始: 'var(--td-text-color-placeholder)',
+  进行中: 'var(--td-brand-color-5)',
+  已完成: 'var(--td-success-color-5)',
+  已延期: 'var(--td-error-color-5)'
+}
 
 // 调色板：从主题 Token 读取（青绿 / 丹霞红自动联动）
 let PAL = null
@@ -598,14 +689,30 @@ const typeStyle = (n, p, depth = 0) => {
 // ---------- 展开状态 ----------
 const expandedMap = reactive({})
 const isExpanded = (n) => (expandedMap[n.id] !== undefined ? expandedMap[n.id] : !!n.defaultExpanded) && !!(n.children && n.children.length)
+// 图例显隐：隐藏「建设项目 / 建设任务 / 二级任务点」时把该层节点剪掉、子节点上提（与双高平台 /admin/graph 一致）
+const pruneByShow = (nodes) => (nodes || []).flatMap((n) => {
+  const children = n.children && n.children.length ? pruneByShow(n.children) : n.children
+  if (n.type === 'project' && !show.project) return children || []
+  if (n.type === 'task' && n.ref && n.ref.level === 1 && !show.tasks) return children || []
+  if (n.type === 'task' && n.ref && n.ref.level === 2 && !show.subtasks) return children || []
+  return [{ ...n, children }]
+})
 const treeSet = computed(() => {
-  if (isProvince.value) return provinceRoot.value ? [provinceRoot.value] : []
-  if (view.value === 'type') return rootNode.value ? [rootNode.value] : []
-  if (view.value === 'owner') return ownerGroupNode.value ? [ownerGroupNode.value] : []
-  if (view.value === 'dept') return deptGroupNode.value ? [deptGroupNode.value] : []
-  if (view.value === 'year') return yearNodes.value
-  if (view.value === 'status') return statusNodes.value
-  return []
+  let trees = []
+  if (isProvince.value) {
+    if (view.value === 'type') trees = provinceRoot.value ? [provinceRoot.value] : []
+    else if (view.value === 'owner') trees = provOwnerNodes.value
+    else if (view.value === 'dept') trees = provDeptNodes.value
+    else if (view.value === 'year') trees = provYearNodes.value
+    else if (view.value === 'status') trees = provStatusNodes.value
+  } else if (view.value === 'type') trees = rootNode.value ? [rootNode.value] : []
+  else if (view.value === 'owner') trees = ownerGroupNode.value ? [ownerGroupNode.value] : []
+  else if (view.value === 'dept') trees = deptGroupNode.value ? [deptGroupNode.value] : []
+  else if (view.value === 'year') trees = yearNodes.value
+  else if (view.value === 'status') trees = statusNodes.value
+  // 快路径：结构开关全开时不复制节点（百万节点性能）
+  if (show.project && show.tasks && show.subtasks) return trees
+  return pruneByShow(trees)
 })
 const resetExpansion = () => {
   // 只清空显式展开/收起记录；默认展开状态由 isExpanded 回退读 node.defaultExpanded
@@ -2126,7 +2233,10 @@ const draw = () => {
 // ---------- 鸟瞰图（右下角 minimap） ----------
 const miniEl = ref(null)
 const miniState = { s: 1, ox: 0, oy: 0, w: 0, h: 0 }
+const toggleMini = () => { miniOpen.value = !miniOpen.value; if (miniOpen.value) nextTick(() => drawMini()) }
 const drawMini = () => {
+  // 鸟瞰图收起时不绘制，也避免每帧读取隐藏元素尺寸（大图重绘性能）
+  if (!miniOpen.value) return
   const el = miniEl.value
   if (!el) return
   const mw = el.clientWidth, mh = el.clientHeight
@@ -2348,6 +2458,8 @@ onMounted(() => {
   resizeCanvas()
   computeLayout({ animate: false })
   fitView(false, false)
+  document.addEventListener('pointerdown', onDocClick)
+  document.addEventListener('fullscreenchange', onGraphFsChange)
   const el = canvasEl.value
   if (el) el.addEventListener('wheel', onCanvasWheel, { passive: false })
   if (el && el.parentElement && typeof ResizeObserver !== 'undefined') {
@@ -2384,6 +2496,8 @@ watch(() => [F.value.flowDots, F.value.cardImages], ([flow]) => {
   requestDraw()
 })
 onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', onDocClick)
+  document.removeEventListener('fullscreenchange', onGraphFsChange)
   cancelExitAnim()
   stopFlow()
   stopLayoutAnim()
@@ -3200,23 +3314,23 @@ const resetAll = () => {
   view.value = 'type'
   clearFilters()
   ownerFilter.value = ''
-  level.value = 3
+  level.value = defaultLevel.value
   direction.value = 'down'
-  Object.assign(show, { points: true, outcomes: true, indicators: true, funds: true, evidence: true, owner: true, progress: true })
+  Object.assign(show, { project: true, tasks: true, subtasks: true, points: true, outcomes: true, indicators: true, funds: true, evidence: true, owner: true, progress: true })
   nextTick(() => { computeLayout(); fitView() })
   message.success('已重置视图、筛选、节点显示与画布缩放')
 }
 </script>
 
 <template>
-  <div class="graph-root">
+  <div ref="graphRootRef" class="graph-root">
     <!-- 分组选择（负责人 / 部门） -->
-    <div v-if="view === 'owner' && hasResult" class="group-chips">
+    <div v-if="view === 'owner' && !isProvince && hasResult" class="group-chips">
       <button v-for="g in ownerGroups" :key="g.key" type="button" class="gchip" :class="{ 'is-on': selectedOwner === g.key }" @click="selectedOwner = g.key">
         <el-icon><User /></el-icon>{{ g.key }}<span class="gc-count">{{ g.tasks.length }}</span>
       </button>
     </div>
-    <div v-if="view === 'dept' && hasResult" class="group-chips">
+    <div v-if="view === 'dept' && !isProvince && hasResult" class="group-chips">
       <button v-for="g in deptGroups" :key="g.key" type="button" class="gchip" :class="{ 'is-on': selectedDept === g.key }" @click="selectedDept = g.key">
         <el-icon><OfficeBuilding /></el-icon>{{ g.key }}<span class="gc-count">{{ g.tasks.length }}</span>
       </button>
@@ -3226,34 +3340,113 @@ const resetAll = () => {
     <div class="panel graph-canvas-wrap">
       <div ref="canvasRef" class="graph-canvas">
         <canvas ref="canvasEl" class="graph-cv" @mousedown="onCanvasDown" @mousemove="onCanvasMove" @mouseleave="onCanvasLeave" />
+        <!-- 右上悬浮工具栏：搜索 + 筛选 / 设置 / 导入 / 导出（照搬双高平台 /admin/graph） -->
+        <div ref="topbarRef" class="graph-topbar" @mousedown.stop>
+          <div class="gt-search">
+            <el-input v-model="keywordInput" placeholder="搜索任务 / 负责人 / 成果 / 文件" clearable prefix-icon="Search" style="width: 300px" @enter="applyKeyword" @blur="applyKeyword" />
+          </div>
+          <div class="graph-actionbar">
+            <div class="gt-pop-wrap">
+              <el-button :icon="'Filter'" :class="{ 'gt-btn-on': filterOpen }" @click="toggleFilter">筛选<span v-if="filterCount" class="gt-badge">{{ filterCount }}</span></el-button>
+              <div v-if="filterOpen" class="gt-pop gt-filter-pop">
+                <div class="gt-lb">任务状态</div>
+                <el-select v-model="statusFilter" multiple collapse-tags collapse-tags-tooltip placeholder="任务状态（全部）" style="width: 100%">
+                  <el-option v-for="s in TASK_STATUS" :key="s" :label="s" :value="s" />
+                </el-select>
+                <div class="gt-lb">负责人</div>
+                <el-select v-model="ownerFilter" clearable placeholder="负责人（全部）" style="width: 100%">
+                  <el-option v-for="o in owners" :key="o" :label="o" :value="o" />
+                </el-select>
+                <el-button :icon="'RefreshLeft'" @click="resetFilters">重置筛选</el-button>
+              </div>
+            </div>
+            <div class="gt-pop-wrap">
+              <el-button :icon="'Setting'" :class="{ 'gt-btn-on': settingOpen }" @click="toggleSetting">设置<span v-if="settingCount" class="gt-badge">{{ settingCount }}</span></el-button>
+              <div v-if="settingOpen" class="gt-pop gt-set-pop">
+                <div class="gt-lb">布局方向</div>
+                <div class="seg">
+                  <button type="button" class="seg-btn" :class="{ 'is-on': direction === 'down' }" @click="direction = 'down'"><el-icon><Sort /></el-icon>往下</button>
+                  <button type="button" class="seg-btn" :class="{ 'is-on': direction === 'right' }" @click="direction = 'right'"><el-icon><Fold /></el-icon>往右</button>
+                </div>
+                <div class="gt-lb">视图</div>
+                <el-select v-model="view" style="width: 100%">
+                  <el-option v-for="v in viewOptions" :key="v.value" :label="v.label" :value="v.value" />
+                </el-select>
+                <div class="gt-lb">显示层级</div>
+                <el-select v-model="level" style="width: 100%">
+                  <el-option v-for="o in levelOptions" :key="o.value" :value="o.value" :label="o.label" />
+                </el-select>
+                <el-button :icon="'RefreshLeft'" @click="resetAll">重置视图</el-button>
+              </div>
+            </div>
+            <button v-if="featureState['import']" type="button" class="graph-import-btn" @click="openImport"><el-icon><Upload /></el-icon>导入</button>
+            <button v-if="F.export" type="button" class="graph-export-btn" @click="openExport"><el-icon><Download /></el-icon>导出</button>
+          </div>
+        </div>
         <div class="graph-hint"><el-icon><InfoFilled /></el-icon>滚轮上下浏览 · 拖拽平移 · Ctrl + 滚轮缩放 · 点击节点查看详情 · 点击数字标签展开 / 收起</div>
-        <div v-if="F.legend" class="graph-legend" aria-label="图例" @mousedown.stop>
-          <div class="gl-title">图例</div>
-          <div class="gl-grid">
-            <button
-              v-for="it in LEGEND_ITEMS"
-              :key="it.key"
-              type="button"
-              class="gl-item"
-              :class="{ 'is-toggle': !!it.showKey, 'is-off': !!it.showKey && !show[it.showKey] }"
-              :disabled="!it.showKey"
-              :title="it.showKey ? '点击切换显隐' : ''"
-              @click="toggleLegend(it)"
-            ><i class="gl-dot" :style="{ background: it.color }" />{{ it.label }}</button>
+        <!-- 左下角图例（可收起，点击节点类型 / 任务状态切换显隐） -->
+        <div v-if="F.legend" class="graph-legend" :class="{ 'is-collapsed': !legendOpen }" aria-label="图例" @mousedown.stop>
+          <div class="lg-head" @click="legendOpen = !legendOpen">
+            <el-icon><Collection /></el-icon>
+            <span>图例</span>
+            <span class="lg-sub">点击切换显隐</span>
+            <el-icon class="lg-chev" :class="{ open: legendOpen }"><ArrowDown /></el-icon>
+          </div>
+          <div v-show="legendOpen" class="lg-body">
+            <div class="lg-group">
+              <div class="lg-title">节点类型</div>
+              <div class="lg-grid">
+                <button
+                  v-for="it in LEGEND_ITEMS"
+                  :key="it.key"
+                  type="button"
+                  class="lg-chip"
+                  :class="{ 'is-toggle': !!it.showKey, 'is-off': !!it.showKey && !show[it.showKey] }"
+                  :disabled="!it.showKey"
+                  :title="it.showKey ? '点击切换显隐' : ''"
+                  @click="toggleLegend(it)"
+                ><i class="gl-dot" :style="{ background: it.color }" />{{ it.label }}</button>
+              </div>
+            </div>
+            <div class="lg-group">
+              <div class="lg-title">任务状态</div>
+              <div class="lg-grid">
+                <button
+                  v-for="s in TASK_STATUS"
+                  :key="s"
+                  type="button"
+                  class="lg-chip is-toggle"
+                  :class="{ 'is-off': statusFilter.length > 0 && !statusFilter.includes(s) }"
+                  @click="toggleStatus(s)"
+                ><i class="gl-dot" :style="{ background: STATUS_COLORS[s] || 'var(--td-text-color-placeholder)' }" />{{ s }}</button>
+              </div>
+            </div>
           </div>
         </div>
-        <div class="graph-corner-tools" @mousedown.stop>
-          <button v-if="featureState['import']" type="button" class="graph-import-btn" @click="openImport"><el-icon><Upload /></el-icon>导入</button>
-          <button v-if="F.export" type="button" class="graph-export-btn" @click="openExport"><el-icon><Download /></el-icon>导出</button>
-          <div class="graph-tools">
-            <button type="button" title="缩小" @click="zoomOut"><el-icon><ZoomOut /></el-icon></button>
-            <span class="gt-zoom mono">{{ zoomText }}</span>
-            <button type="button" title="放大" @click="zoomIn"><el-icon><ZoomIn /></el-icon></button>
-            <button type="button" title="适应画布" @click="fitCanvas"><el-icon><Aim /></el-icon></button>
-          </div>
+        <div class="graph-tools" :class="{ 'with-legend': F.legend }" @mousedown.stop>
+          <button type="button" title="缩小" @click="zoomOut"><el-icon><ZoomOut /></el-icon></button>
+          <span class="gt-zoom mono">{{ zoomText }}</span>
+          <button type="button" title="放大" @click="zoomIn"><el-icon><ZoomIn /></el-icon></button>
+          <button type="button" title="适应画布" @click="fitCanvas"><el-icon><Aim /></el-icon></button>
+          <span class="gt-tool-sep" />
+          <button type="button" :title="isGraphFs ? '退出全屏' : '全屏显示'" :class="{ 'is-on': isGraphFs }" @click="toggleGraphFs">
+            <el-icon>
+              <FullscreenExit v-if="isGraphFs" />
+              <Fullscreen v-else />
+            </el-icon>
+          </button>
         </div>
-        <div class="graph-minimap" title="鸟瞰图 · 点击或拖动定位" @mousedown.stop>
-          <canvas ref="miniEl" class="mini-cv" @mousedown="onMiniDown" />
+        <div class="minimap-card" :class="{ 'is-collapsed': !miniOpen }" @mousedown.stop>
+          <div class="lg-head" @click="toggleMini">
+            <el-icon><MapLocation /></el-icon>
+            <span>鸟瞰图</span>
+            <el-icon class="lg-chev" :class="{ open: miniOpen }"><ArrowDown /></el-icon>
+          </div>
+          <div v-show="miniOpen" class="mm-body">
+            <div class="graph-minimap" title="点击或拖动定位" @mousedown.stop>
+              <canvas ref="miniEl" class="mini-cv" @mousedown="onMiniDown" />
+            </div>
+          </div>
         </div>
         <button type="button" class="graph-switch-btn" @mousedown.stop @click="switchOpen = true"><el-icon><Setting /></el-icon>功能开关</button>
         <div v-if="tip.show" class="graph-tip" :style="{ left: tip.x + 'px', top: tip.y + 'px' }">{{ tip.text }}</div>
@@ -3646,16 +3839,6 @@ const resetAll = () => {
 
 <style scoped>
 .graph-root { --graph-line: color-mix(in srgb, var(--td-brand-color-5) 60%, #a3b7c5); }
-.seg-btn {
-  display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 11px;
-  border: none; border-radius: 9px; background: transparent; color: var(--td-text-color-secondary);
-  font-size: 16px; cursor: pointer;
-}
-.lg-chip {
-  display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 13px;
-  border: 1px solid transparent; border-radius: 999px; background: #f6f9fb;
-  font-size: 16px; font-weight: 500; color: var(--td-text-color-secondary); cursor: pointer; transition: all .14s; font-family: inherit;
-}
 .group-chips { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 11px; }
 .gchip {
   display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 13px;
@@ -3668,6 +3851,7 @@ const resetAll = () => {
 .gchip.is-on .gc-count { background: var(--app-surface); color: var(--td-brand-color-8); }
 
 .graph-root { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: var(--gap); }
+.graph-root:fullscreen { padding: 8px; background: #fff; }
 .graph-root > .panel { flex: none; }
 .graph-canvas-wrap { overflow: hidden; border-radius: 21px; flex: 1 1 0 !important; min-height: 240px; display: flex; flex-direction: column; }
 .graph-canvas { flex: 1; height: auto !important; min-height: 0; }
@@ -3685,15 +3869,43 @@ const resetAll = () => {
   user-select: none;
 }
 .graph-cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
-.graph-corner-tools {
-  position: absolute; right: 16px; top: 16px; z-index: 7;
-  display: flex; align-items: center; gap: 8px; cursor: default;
+.graph-topbar {
+  position: absolute; right: 12px; top: 12px; z-index: 12;
+  display: flex; align-items: center; gap: 8px; max-width: calc(100% - 24px); cursor: default;
 }
+.gt-search { display: flex; align-items: center; }
+.graph-actionbar { display: flex; align-items: center; gap: 6px; }
+.graph-actionbar .el-button { position: relative; height: 42px; }
+.gt-pop-wrap { position: relative; }
+.gt-badge {
+  position: absolute; z-index: 2; top: -6px; right: -6px; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box;
+  border-radius: 999px; background: var(--td-error-color-6); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; border: 2px solid #fff;
+}
+.gt-pop {
+  position: absolute; top: calc(100% + 8px); right: 0; z-index: 13; width: 236px;
+  display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 14px;
+  background: rgba(255, 255, 255, .96); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+  border: 1px solid color-mix(in srgb, var(--td-brand-color-3) 50%, #fff);
+  box-shadow: 0 16px 36px -20px rgba(16, 24, 40, .38), inset 0 1px 0 #fff;
+}
+.gt-lb { font-size: 13px; font-weight: 700; color: var(--td-brand-color-8); padding: 2px 2px 0; letter-spacing: .3px; }
+.gt-btn-on { background: linear-gradient(120deg, var(--td-brand-color-1), var(--td-brand-color-2)) !important; border-color: var(--td-brand-color-4) !important; }
+.seg { display: inline-flex; gap: 2px; padding: 3px; background: #eef2f6; border-radius: 11px; }
+.seg-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 32px; padding: 0 11px; flex: 1;
+  border: none; border-radius: 9px; background: transparent; color: var(--td-text-color-secondary);
+  font-size: 15px; cursor: pointer; font-family: inherit;
+}
+.seg-btn.is-on { background: #fff; color: var(--td-brand-color-8); font-weight: 650; box-shadow: 0 2px 6px rgba(16, 24, 40, .1); }
+
+/* 画布内悬浮工具：缩放（底部左侧，避开图例） */
 .graph-tools {
+  position: absolute; left: 16px; bottom: 16px; z-index: 7;
   display: flex; align-items: center; gap: 2px; padding: 4px;
-  background: #fff; border: 1px solid #eaf0f5; border-radius: 14px;
+  background: rgba(255, 255, 255, .94); border: 1px solid #e3ebf2; border-radius: 14px;
   box-shadow: var(--sh-2); cursor: default;
 }
+.graph-tools.with-legend { left: 214px; }
 .graph-import-btn {
   display: inline-flex; align-items: center; gap: 6px; height: 42px; padding: 0 14px;
   border: 1px solid #e3ebf2; border-radius: 14px; background: rgba(255, 255, 255, .94); color: var(--ink-2);
@@ -3716,21 +3928,40 @@ const resetAll = () => {
 .graph-tools button { width: 34px; height: 34px; border: none; background: transparent; border-radius: 9px; color: var(--ink-2); display: grid; place-items: center; cursor: pointer; font-size: 18px; transition: background .16s, color .16s, transform .16s; }
 .graph-tools button:hover { background: var(--td-brand-color-light); color: var(--td-brand-color-8); transform: translateY(-1px); }
 .graph-tools button:active { transform: scale(.94); }
-.gt-zoom { font-size: 16px; min-width: 52px; text-align: center; color: var(--td-text-color-secondary); }
+.graph-tools .gt-tool-sep { width: 1px; height: 20px; background: var(--line); margin: 0 2px; }
+.graph-tools button.is-on { background: var(--td-brand-color-1); color: var(--td-brand-color-8); }
+
+/* 左下角图例（可收起） */
 .graph-legend {
-  position: absolute; left: 16px; bottom: 16px; z-index: 7;
-  padding: 10px 13px 11px; border-radius: 14px;
-  background: rgba(255, 255, 255, .94); border: 1px solid #e3ebf2;
-  box-shadow: 0 12px 26px -16px rgba(16, 24, 40, .38), inset 0 1px 0 #fff;
-  cursor: default; user-select: none; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  position: absolute; left: 12px; bottom: 12px; z-index: 11;
+  display: flex; flex-direction: column; max-height: calc(100% - 24px);
+  width: 190px; border-radius: 16px;
+  background: rgba(255, 255, 255, .94); border: 1px solid color-mix(in srgb, var(--td-brand-color-3) 45%, #fff);
+  box-shadow: 0 16px 36px -22px rgba(16, 24, 40, .35), inset 0 1px 0 #fff; overflow: hidden;
+  cursor: default; user-select: none; -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
 }
-.gl-title { font-size: 13px; font-weight: 700; color: var(--ink-3); margin-bottom: 7px; letter-spacing: .5px; }
-.gl-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 14px; }
-.gl-item { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); white-space: nowrap; line-height: 18px; padding: 0; border: none; background: transparent; font-family: inherit; }
-.gl-item.is-toggle { cursor: pointer; }
-.gl-item.is-toggle:hover { color: var(--td-brand-color-8); }
-.gl-item.is-off { opacity: .38; text-decoration: line-through; }
-.gl-item:disabled { cursor: default; opacity: 1; }
+.lg-head {
+  display: flex; align-items: center; gap: 7px; height: 42px; box-sizing: border-box; padding: 0 12px;
+  font-size: 15px; font-weight: 750; color: var(--ink); cursor: pointer; user-select: none;
+  background: linear-gradient(120deg, #fff 40%, var(--td-brand-color-1));
+}
+.lg-head > .el-icon:first-child { color: var(--td-brand-color-7); font-size: 16px; }
+.lg-sub { font-size: 12px; font-weight: 500; color: var(--ink-3); margin-left: 2px; }
+.lg-chev { margin-left: auto; color: var(--ink-3); font-size: 14px; transition: transform .2s ease; }
+.lg-chev.open { transform: rotate(180deg); }
+.lg-body { display: flex; flex-direction: column; gap: 10px; padding: 4px 12px 12px; min-height: 0; overflow-y: auto; }
+.lg-group { display: flex; flex-direction: column; gap: 5px; }
+.lg-title { font-size: 13px; font-weight: 600; color: var(--td-text-color-placeholder); margin-right: 2px; }
+.lg-grid { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
+.lg-chip {
+  display: flex; align-items: center; justify-content: flex-start; gap: 6px; width: 100%; height: 27px;
+  padding: 0 8px; border: 1px solid color-mix(in srgb, var(--td-brand-color-3) 45%, #fff); border-radius: 8px;
+  background: #fff; font-size: 13px; font-weight: 600; color: var(--ink-2); cursor: pointer;
+  transition: all .14s; font-family: inherit; white-space: nowrap; overflow: hidden;
+}
+.lg-chip.is-toggle:hover { background: var(--td-brand-color-1); border-color: var(--td-brand-color-4); color: var(--td-brand-color-8); }
+.lg-chip.is-off { opacity: .5; text-decoration: line-through; background: var(--app-surface-2); border-color: var(--line); }
+.lg-chip:disabled { cursor: default; opacity: 1; }
 .gl-dot { width: 9px; height: 9px; border-radius: 3px; flex: none; display: inline-block; }
 .graph-switch-btn {
   position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 7;
@@ -3745,13 +3976,22 @@ const resetAll = () => {
 .graph-switch-btn:hover { color: var(--td-brand-color-8); background: #fff; transform: translateX(-50%) translateY(-1px); }
 .graph-switch-btn:active { transform: translateX(-50%) scale(.96); }
 .graph-switch-btn .el-icon { font-size: 16px; }
-.graph-minimap {
-  position: absolute; right: 16px; bottom: 16px; z-index: 7;
-  width: 244px; height: 160px; padding: 7px; box-sizing: border-box;
-  background: rgba(255, 255, 255, .95); border: 1px solid #e3ebf2; border-radius: 16px;
-  box-shadow: 0 12px 26px -16px rgba(16, 24, 40, .38), inset 0 1px 0 #fff; cursor: pointer;
+
+/* 右下角鸟瞰图（可收起） */
+.minimap-card {
+  position: absolute; right: 12px; bottom: 12px; z-index: 11;
+  width: 244px; border-radius: 16px;
+  background: rgba(255, 255, 255, .94); border: 1px solid color-mix(in srgb, var(--td-brand-color-3) 45%, #fff);
+  box-shadow: 0 16px 36px -22px rgba(16, 24, 40, .35), inset 0 1px 0 #fff; overflow: hidden;
+  cursor: default; user-select: none; -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
 }
-.mini-cv { display: block; width: 100%; height: 100%; border-radius: 10px; background: #f7fafc; }
+.minimap-card .lg-head { background: linear-gradient(120deg, #fff 40%, var(--td-brand-color-1)); }
+.mm-body { padding: 6px 8px 8px; }
+.graph-minimap {
+  position: relative; width: 100%; height: 160px; padding: 4px; box-sizing: border-box;
+  background: #f7fafc; border: 1px solid var(--line-soft); border-radius: 10px; cursor: pointer;
+}
+.mini-cv { display: block; width: 100%; height: 100%; border-radius: 8px; background: transparent; }
 .graph-tip {
   position: absolute; z-index: 20; transform: translate(-50%, -100%);
   max-width: 433px; padding: 9px 14px; border-radius: 11px;
@@ -3905,7 +4145,12 @@ const resetAll = () => {
 @media (max-width: 768px) {
   .graph-canvas { height: 593px; }
   .graph-hint { display: none; }
-  .graph-minimap { width: 178px; height: 119px; }
+  .graph-minimap { height: 119px; }
+  .minimap-card { width: 190px; }
+  .graph-topbar { left: 12px; right: 12px; flex-wrap: wrap; }
+  .gt-search { flex: 1 1 100%; }
+  .gt-search .el-input { width: 100% !important; }
+  .graph-tools.with-legend { left: 16px; }
   .tg-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .tg-head { padding: 16px 16px 18px 14px; gap: 9px; }
   .tg-head-ico { width: 68px; height: 68px; margin-top: 0; }

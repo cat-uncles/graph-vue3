@@ -5,6 +5,8 @@ import ElIcon from './ElIcon.vue'
 export default {
   name: 'ElButton',
   components: { ElIcon },
+  // Vue 3：声明 click 为组件事件，避免同名 onClick 既走 $emit 又 fallthrough 到根按钮导致监听触发两次
+  emits: ['click'],
   props: {
     type: { type: String, default: '' },
     size: { type: String, default: '' },

@@ -2,7 +2,7 @@
  * 轻量图标集（Vue 3 函数式组件，内联 SVG，不依赖 @element-plus/icons-vue）。
  * 覆盖原图谱用到的全部图标名：Sort / Fold / User / OfficeBuilding / InfoFilled /
  * ZoomIn / ZoomOut / Aim / Close / Document / Download / RefreshLeft / View /
- * Search / TopRight / Monitor / Refresh / Setting。
+ * Search / TopRight / Monitor / Refresh / Setting / Filter / Collection / ArrowDown / MapLocation / Fullscreen / FullscreenExit。
  */
 import { h } from 'vue'
 
@@ -114,7 +114,38 @@ export const Setting = mk(() => [
   path('M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.56-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.08a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.08a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.56 1.03z')
 ])
 
+export const Filter = mk(() => [
+  path('M3 5h18l-7 8v5l-4 2v-7z')
+])
+export const Collection = mk(() => [
+  rect(4, 4, 7, 7, 1.5),
+  rect(13, 4, 7, 7, 1.5),
+  rect(4, 13, 7, 7, 1.5),
+  rect(13, 13, 7, 7, 1.5)
+])
+export const ArrowDown = mk(() => [
+  path('M6 9l6 6 6-6')
+])
+export const MapLocation = mk(() => [
+  path('M12 21s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11z'),
+  circle(12, 10, 2.5)
+])
+
+export const Fullscreen = mk(() => [
+  path('M9 9L4 4M9 4H4v5'),
+  path('M15 9l5-5M15 4h5v5'),
+  path('M15 15l5 5M15 20h5v-5'),
+  path('M9 15l-5 5M9 20H4v-5')
+])
+export const FullscreenExit = mk(() => [
+  path('M4 4l5 5M5 9h4V5'),
+  path('M20 4l-5 5M19 9h-4V5'),
+  path('M20 20l-5-5M19 15h-4v4'),
+  path('M4 20l5-5M5 15h4v4')
+])
+
 export const ICONS = {
   Sort, Fold, User, OfficeBuilding, InfoFilled, ZoomIn, ZoomOut, Aim, Close,
-  Document, Download, RefreshLeft, Refresh, View, Search, TopRight, Monitor, Setting, Upload
+  Document, Download, RefreshLeft, Refresh, View, Search, TopRight, Monitor, Setting, Upload,
+  Filter, Collection, ArrowDown, MapLocation, Fullscreen, FullscreenExit
 }
