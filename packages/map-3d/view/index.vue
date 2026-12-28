@@ -168,6 +168,10 @@ export default {
     regionBorderColor: { type: String, default: '' },
     /** 悬停浮起板块的描边颜色（支持 rgba / #rrggbbaa 透明度）；留空为默认白色 #ffffff */
     liftBorderColor: { type: String, default: '' },
+    /** 最外层地图轮廓线 / 边流光粗细（默认 2.2，范围 0.5 ~ 6） */
+    outerBorderWidth: { type: Number, default: 2.2 },
+    /** 最外层地图轮廓线 / 边流光颜色（支持 rgba / #rrggbbaa 透明度）；留空为默认主题外框线 */
+    outerBorderColor: { type: String, default: '' },
     /** 主题色阶覆盖 { c1..c9 }；不传时读取 CSS 变量 --td-brand-color-1..9 */
     palette: { type: Object, default: null },
     /** 地图材质贴图：图片 URL，或 { url | image, opacity, tileSize, repeat, blend } */
@@ -378,6 +382,8 @@ export default {
     mapOnlyInstant() { this.syncOptions(); if (this.engine) this.engine.replay(); },
     regionBorderColor() { this.syncOptions(); },
     liftBorderColor() { this.syncOptions(); },
+    outerBorderWidth() { this.syncOptions(); },
+    outerBorderColor() { this.syncOptions(); },
     mapGradientColors: {
       deep: true,
       handler() { this.syncOptions(); }
@@ -477,6 +483,8 @@ export default {
         mapOnlyInstant: this.mapOnlyInstant,
         regionBorderColor: this.regionBorderColor,
         liftBorderColor: this.liftBorderColor,
+        outerBorderWidth: this.outerBorderWidth,
+        outerBorderColor: this.outerBorderColor,
         palette: this.palette,
         mapTexture: this.mapTexture,
         markers: this.markers,

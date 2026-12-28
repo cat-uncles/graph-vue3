@@ -73,6 +73,8 @@
         :base-color="baseColor"
         :region-border-color="regionBorderColor"
         :lift-border-color="liftBorderColor"
+        :outer-border-width="outerBorderWidth"
+        :outer-border-color="outerBorderColor"
         :show-base="showBase"
         :base-opacity="baseOpacity"
         :map-reveal-instant="mapRevealInstant"
@@ -679,6 +681,8 @@ const API_PROPS = [
   ['mapOnlyInstant', 'Boolean', 'false', '纯地图快入场：true 时仅地图本体立即出现（不淡入），静态背景 / 罗盘 / 光柱 / 标记 / 标签 / 飞线 / 动态背景仍按顺序依次入场；默认 false 地图淡入后依次入场；功能面板「纯地图快入场」可切换'],
   ['regionBorderColor', 'String', '', '地图内部板块分块线颜色（支持 rgba / #rrggbbaa 透明度）；留空为默认白色 rgba(255,255,255,.5)；功能面板「分块线」可自定义或恢复默认白'],
   ['liftBorderColor', 'String', '', '悬停浮起板块的描边颜色（与分块线分开控制；支持 rgba / #rrggbbaa 透明度）；留空为默认白色 #ffffff；功能面板「浮起线」可自定义或恢复默认白'],
+  ['outerBorderWidth', 'Number', '2.2', '最外层地图轮廓线 / 边流光粗细（0.5 ~ 6，默认 2.2）；功能面板「外框线」滑块可调'],
+  ['outerBorderColor', 'String', '', '最外层地图轮廓线 / 边流光颜色（支持 rgba / #rrggbbaa 透明度）；留空为默认主题外框线；功能面板「外框线」取色器可自定义或恢复默认'],
   ['pillarStyle', 'String', 'beam', "光柱样式：'beam' 光束（参考项目原版）| 'stardust' 星尘光柱（细亮白芯 + 底部承接圆环与小涟漪 + 动态上升星尘粒子，无外层阴影/光幕）| 'cone' 光锥（原尖锥：修长立体发光圆锥 + 薄光晕呼吸灯 + 底部圆点与小涟漪）"],
   ['pillarLabelStyle', 'String', 'pill', "柱状图文字标签样式：'pill' 胶囊 | 'tech' 科技框（切角面板 + 霓虹描边）| 'pointer' 气泡（底部小三角）；标签按分组颜色区分"],
   ['pillarLabelColor', 'String', '', '柱状图文字标签主色（留空跟随分组颜色）'],
@@ -933,6 +937,8 @@ export default {
       mapOnlyInstant: false,
       regionBorderColor: '',
       liftBorderColor: '',
+      outerBorderWidth: 2.2,
+      outerBorderColor: '',
       apiOpen: false,
       featureOpen: false,
       exportOpen: false,
@@ -963,7 +969,7 @@ export default {
   computed: {
     panelState() {
       const obj = {};
-      const keys = ['backgroundStyle','compassStyle','customPalette','decorSize','dynamicBgSize','edgeGlowSize','edgeGlowStyle','flyLineSize','flyLineStyle','hoverFocus','liftOnHover','markerLabelStyle','markerSize','markerStyle','pillarLabelColor','pillarLabelLight','pillarLabelStyle','pillarSize','pillarStyle','regionColorScale','regionLabelStyle','rippleLabelStyle','rippleSize','rippleStyle','showFlyLines','showLegend','showMarkerLabels','showMarkers','showPillarLabels','showPillars','showRegionColors','showRegionLabels','showRippleLabels','showRipples','showTooltip','staticBackgroundStyle','staticBgSize','texMode','textColor','textSize','textStrokeColor','theme','themeAlpha','toolbarFollowTheme','mapGradient','mapGradientColors','innerWall','baseColor','showBase','baseOpacity','mapRevealInstant','mapOnlyInstant','regionBorderColor','liftBorderColor','viewPitch','viewPreset','viewYaw','regionText'];
+      const keys = ['backgroundStyle','compassStyle','customPalette','decorSize','dynamicBgSize','edgeGlowSize','edgeGlowStyle','flyLineSize','flyLineStyle','hoverFocus','liftOnHover','markerLabelStyle','markerSize','markerStyle','pillarLabelColor','pillarLabelLight','pillarLabelStyle','pillarSize','pillarStyle','regionColorScale','regionLabelStyle','rippleLabelStyle','rippleSize','rippleStyle','showFlyLines','showLegend','showMarkerLabels','showMarkers','showPillarLabels','showPillars','showRegionColors','showRegionLabels','showRippleLabels','showRipples','showTooltip','staticBackgroundStyle','staticBgSize','texMode','textColor','textSize','textStrokeColor','theme','themeAlpha','toolbarFollowTheme','mapGradient','mapGradientColors','innerWall','baseColor','showBase','baseOpacity','mapRevealInstant','mapOnlyInstant','regionBorderColor','liftBorderColor','outerBorderWidth','outerBorderColor','viewPitch','viewPreset','viewYaw','regionText'];
       keys.forEach((k) => Object.defineProperty(obj, k, {
         enumerable: true,
         get: () => (k === 'regionText' ? this.regionTextState : this[k]),

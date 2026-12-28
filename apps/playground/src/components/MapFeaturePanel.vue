@@ -60,6 +60,14 @@
               </label>
               <button type="button" class="md-fbtn" :class="{ on: !state.liftBorderColor }" title="恢复浮起板块默认白色描边" @click="state.liftBorderColor = ''">默认白</button>
               <span class="md-flabel" style="font-weight:500;color:#93a1af;">{{ state.liftBorderColor ? '自定义浮起线颜色' : '默认浮起描边' }}</span>
+              <label class="md-color" title="最外层地图轮廓线 / 边流光颜色（支持自定义）">
+                <input type="color" :value="toHex6(state.outerBorderColor || '#ffffff')" @input="state.outerBorderColor = $event.target.value" />
+              </label>
+              <button type="button" class="md-fbtn" :class="{ on: !state.outerBorderColor }" title="恢复默认主题外框线颜色" @click="state.outerBorderColor = ''">默认</button>
+              <label class="md-range" title="最外层地图轮廓线 / 边流光粗细（0.5 ~ 6，默认 2.2）">外框线
+                <input type="range" min="0.5" max="6" step="0.1" :value="state.outerBorderWidth == null ? 2.2 : state.outerBorderWidth" @input="state.outerBorderWidth = Number($event.target.value)" />
+                <b>{{ Number(state.outerBorderWidth == null ? 2.2 : state.outerBorderWidth).toFixed(1) }}</b>
+              </label>
             </div>
           </div>
 

@@ -302,6 +302,8 @@
             :base-color="baseColor"
             :region-border-color="regionBorderColor"
             :lift-border-color="liftBorderColor"
+            :outer-border-width="outerBorderWidth"
+            :outer-border-color="outerBorderColor"
             :show-base="showBase"
             :base-opacity="baseOpacity"
             :map-reveal-instant="mapRevealInstant"
@@ -1100,6 +1102,8 @@ export default {
       mapOnlyInstant: false,
       regionBorderColor: '',
       liftBorderColor: '',
+      outerBorderWidth: 2.2,
+      outerBorderColor: '',
       texMode: 'off',
       themes: SCREEN_THEMES,
       textures: SCREEN_TEXTURES,
@@ -1289,7 +1293,7 @@ export default {
         viewYaw: 'angleYaw',
       };
       const parent = this;
-      const keys = ['backgroundStyle','compassStyle','customPalette','decorSize','dynamicBgSize','edgeGlowSize','edgeGlowStyle','flyLineSize','flyLineStyle','hoverFocus','liftOnHover','markerLabelStyle','markerSize','markerStyle','pillarLabelColor','pillarLabelLight','pillarLabelStyle','pillarSize','pillarStyle','regionColorScale','regionLabelStyle','rippleLabelStyle','rippleSize','rippleStyle','showFlyLines','showLegend','showMarkerLabels','showMarkers','showPillarLabels','showPillars','showRegionColors','showRegionLabels','showRippleLabels','showRipples','showTooltip','staticBackgroundStyle','staticBgSize','texMode','textColor','textSize','textStrokeColor','theme','themeAlpha','toolbarFollowTheme','mapGradient','mapGradientColors','innerWall','baseColor','showBase','baseOpacity','mapRevealInstant','mapOnlyInstant','regionBorderColor','liftBorderColor','viewPitch','viewPreset','viewYaw','regionText'];
+      const keys = ['backgroundStyle','compassStyle','customPalette','decorSize','dynamicBgSize','edgeGlowSize','edgeGlowStyle','flyLineSize','flyLineStyle','hoverFocus','liftOnHover','markerLabelStyle','markerSize','markerStyle','pillarLabelColor','pillarLabelLight','pillarLabelStyle','pillarSize','pillarStyle','regionColorScale','regionLabelStyle','rippleLabelStyle','rippleSize','rippleStyle','showFlyLines','showLegend','showMarkerLabels','showMarkers','showPillarLabels','showPillars','showRegionColors','showRegionLabels','showRippleLabels','showRipples','showTooltip','staticBackgroundStyle','staticBgSize','texMode','textColor','textSize','textStrokeColor','theme','themeAlpha','toolbarFollowTheme','mapGradient','mapGradientColors','innerWall','baseColor','showBase','baseOpacity','mapRevealInstant','mapOnlyInstant','regionBorderColor','liftBorderColor','outerBorderWidth','outerBorderColor','viewPitch','viewPreset','viewYaw','regionText'];
       keys.forEach((k) => {
         const target = map[k] || k;
         Object.defineProperty(obj, k, {

@@ -125,6 +125,8 @@ export default {
 | showBase | Boolean | `false` | 是否显示地图底部底座；默认 `false` 为无底座（功能面板「主题色 → 底座 → 显示底座」切换） |
 | regionBorderColor | String | `''` | 地图内部板块分块线颜色（支持 `rgba()` / `#rrggbbaa` 透明度）；留空为默认白色 `rgba(255,255,255,.5)`；功能面板「分块线」可自定义或恢复默认白 |
 | liftBorderColor | String | `''` | 悬停浮起板块的描边颜色（与分块线分开控制；支持 `rgba()` / `#rrggbbaa` 透明度）；留空为默认白色 `#ffffff`；功能面板「浮起线」可自定义或恢复默认白 |
+| outerBorderWidth | Number | `2.2` | 最外层地图轮廓线 / 边流光粗细（`0.5 ~ 6`）；功能面板「外框线」滑块可调 |
+| outerBorderColor | String | `''` | 最外层地图轮廓线 / 边流光颜色（支持 `rgba()` / `#rrggbbaa` 透明度）；留空为默认主题外框线；功能面板「外框线」取色器可自定义或恢复默认 |
 | baseOpacity | Number | `1` | 底座整体透明度倍率（`0.1 ~ 1`，与 `baseColor` 自身 alpha 相乘）；功能面板「底座 → 透明」滑块可调 |
 | drillableAdcodes | Array \| null | `null` | 可下钻板块 adcode 白名单；`null` 表示不限 |
 | drillableLevels | Array \| null | `null` | 可下钻板块 level 白名单（中国地图示例传 `['province', 'city']`：省级 / 地市级可下钻，到区县层停止） |

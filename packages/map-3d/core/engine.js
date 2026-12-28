@@ -79,6 +79,8 @@ export function createRegionMap3D(options = {}) {
     mapOnlyInstant: false,
     regionBorderColor: '',
     liftBorderColor: '',
+    outerBorderWidth: 2.2,
+    outerBorderColor: '',
     markers: [],
     flyLines: [],
     mapTexture: null,
@@ -1901,6 +1903,8 @@ const drawFrame = (t, immediate = false) => {
   let focusK = 0
   if (focusName) { const fs = shapes.find((x) => x.name === focusName); if (fs) focusK = fs.focus }
   const mapAlpha = (1 - 0.62 * focusK) * mapReveal
+  const outerBorderW = Math.max(0.2, Math.min(12, Number(cfg.outerBorderWidth) || 2.2))
+  const outerK = outerBorderW / 2.2
   const syw = Math.sin(yaw), cyw = Math.cos(yaw)
   const liftWalls = [], liftTops = []
   const hasOutline = outlineRings.length > 0
@@ -2363,8 +2367,8 @@ const drawFrame = (t, immediate = false) => {
     }
     ctx.fillStyle = mapSurfaceFill
     ctx.fill('evenodd')
-    ctx.strokeStyle = baseTop
-    ctx.lineWidth = 2.2
+    ctx.strokeStyle = cfg.outerBorderColor ? normalizeCssColor(cfg.outerBorderColor) : baseTop
+    ctx.lineWidth = outerBorderW
     ctx.lineJoin = 'round'
     ctx.stroke()
     if (!mapCustomGrad) drawRegionFills()
@@ -2381,8 +2385,8 @@ const drawFrame = (t, immediate = false) => {
     topFaces.forEach((f) => f.rings.forEach((pts) => { pts.forEach((p, i) => { if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y) }); ctx.lineTo(pts[0].x, pts[0].y) }))
     ctx.fillStyle = mapSurfaceFill
     ctx.fill('evenodd')
-    ctx.strokeStyle = baseTop
-    ctx.lineWidth = 2.4
+    ctx.strokeStyle = cfg.outerBorderColor ? normalizeCssColor(cfg.outerBorderColor) : baseTop
+    ctx.lineWidth = outerBorderW
     ctx.lineJoin = 'round'
     ctx.stroke()
     if (!mapCustomGrad) drawRegionFills()
@@ -2410,6 +2414,8 @@ const drawFrame = (t, immediate = false) => {
   // 2.5) 地图周边流光：顶边轮廓柔光 + 样式化边界动效（flow 巡游流光 / breath 呼吸 / dash 虚线流动）
   if (hasOutline && cfg.showEdgeGlow && (cfg.edgeGlowStyle || 'flow') !== 'none' && edgeReveal > 0) {
     ctx.save()
+    const outerGlowRgb = cfg.outerBorderColor ? hexToRgb(cfg.outerBorderColor) : rgbC4
+    const whiteLineCss = (alpha) => cfg.outerBorderColor ? rgba(outerGlowRgb, alpha) : `rgba(255,255,255,${alpha})`
     ctx.globalAlpha = mapAlpha * edgeReveal
     ctx.lineJoin = 'round'
     let total = 0
@@ -2423,18 +2429,18 @@ const drawFrame = (t, immediate = false) => {
       }
       ctx.lineTo(pts[0].x, pts[0].y)
     }
-    ctx.strokeStyle = rgba(rgbC4, 0.3); ctx.lineWidth = 5 * edgeScale; ctx.stroke()
-    ctx.strokeStyle = 'rgba(255,255,255,.92)'; ctx.lineWidth = Math.max(0.6, 1.5 * edgeScale); ctx.stroke()
+    ctx.strokeStyle = rgba(outerGlowRgb, 0.3); ctx.lineWidth = 5 * edgeScale * outerK; ctx.stroke()
+    ctx.strokeStyle = whiteLineCss(0.92); ctx.lineWidth = Math.max(0.6, 1.5 * edgeScale * outerK); ctx.stroke()
     const egStyle = cfg.edgeGlowStyle || 'flow'
     if (total > 20) {
       if (egStyle === 'breath') {
         // 呼吸：边界光晕宽度 / 亮度周期变化
         const br = 0.5 + 0.5 * Math.sin(sec * 2.2)
-        ctx.strokeStyle = rgba(rgbC4, 0.2 + 0.32 * br)
-        ctx.lineWidth = (8 + 6 * br) * edgeScale
+        ctx.strokeStyle = rgba(outerGlowRgb, 0.2 + 0.32 * br)
+        ctx.lineWidth = (8 + 6 * br) * edgeScale * outerK
         ctx.stroke()
-        ctx.strokeStyle = `rgba(255,255,255,${(0.7 + 0.28 * br).toFixed(3)})`
-        ctx.lineWidth = Math.max(1, 2.4 * edgeScale)
+        ctx.strokeStyle = whiteLineCss((0.7 + 0.28 * br).toFixed(3))
+        ctx.lineWidth = Math.max(1, 2.4 * edgeScale * outerK)
         ctx.stroke()
       } else if (egStyle === 'dash') {
         // 虚线：沿边界匀速流动的发光虚线
@@ -2443,9 +2449,9 @@ const drawFrame = (t, immediate = false) => {
         const dash = Math.max(8, total * 0.012), gap = dash * 1.15
         ctx.setLineDash([dash, gap])
         ctx.lineDashOffset = -((sec * total * 0.08) % (dash + gap))
-        ctx.strokeStyle = rgba(rgbC4, 0.25); ctx.lineWidth = 7 * edgeScale; ctx.stroke()
-        ctx.strokeStyle = rgba(rgbC4, 0.85); ctx.lineWidth = 3.2 * edgeScale; ctx.stroke()
-        ctx.strokeStyle = 'rgba(255,255,255,.95)'; ctx.lineWidth = Math.max(0.6, 1.5 * edgeScale); ctx.stroke()
+        ctx.strokeStyle = rgba(outerGlowRgb, 0.25); ctx.lineWidth = 7 * edgeScale * outerK; ctx.stroke()
+        ctx.strokeStyle = rgba(outerGlowRgb, 0.85); ctx.lineWidth = 3.2 * edgeScale * outerK; ctx.stroke()
+        ctx.strokeStyle = whiteLineCss(0.95); ctx.lineWidth = Math.max(0.6, 1.5 * edgeScale * outerK); ctx.stroke()
         ctx.restore()
       } else {
         // flow（默认）：单个大流光沿边界巡游一圈 + 头部光晕
@@ -2455,8 +2461,8 @@ const drawFrame = (t, immediate = false) => {
         ctx.lineCap = 'round'
         ctx.setLineDash([dashLen, Math.max(1, total - dashLen)])
         ctx.lineDashOffset = -D
-        ctx.strokeStyle = rgba(rgbC4, 0.45); ctx.lineWidth = 7 * edgeScale; ctx.stroke()
-        ctx.strokeStyle = 'rgba(255,255,255,.98)'; ctx.lineWidth = 3 * edgeScale; ctx.stroke()
+        ctx.strokeStyle = rgba(outerGlowRgb, 0.45); ctx.lineWidth = 7 * edgeScale * outerK; ctx.stroke()
+        ctx.strokeStyle = whiteLineCss(0.98); ctx.lineWidth = 3 * edgeScale * outerK; ctx.stroke()
         let target = (D + dashLen) % total
         let hx = 0, hy = 0
         outer: for (let ri = 0; ri < olTop.length; ri++) {
@@ -2474,7 +2480,7 @@ const drawFrame = (t, immediate = false) => {
         }
         const hgR = 10 * edgeScale
         const hg = ctx.createRadialGradient(hx, hy, 0, hx, hy, hgR)
-        hg.addColorStop(0, rgba(rgbC4, 0.62)); hg.addColorStop(0.4, rgba(rgbC4, 0.3)); hg.addColorStop(1, rgba(rgbC4, 0))
+        hg.addColorStop(0, rgba(outerGlowRgb, 0.62)); hg.addColorStop(0.4, rgba(outerGlowRgb, 0.3)); hg.addColorStop(1, rgba(outerGlowRgb, 0))
         ctx.fillStyle = hg; ctx.beginPath(); ctx.arc(hx, hy, hgR, 0, Math.PI * 2); ctx.fill()
         ctx.setLineDash([])
       }
