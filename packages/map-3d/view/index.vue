@@ -84,6 +84,20 @@ export default {
     showCompass: { type: Boolean, default: true },
     /** 是否显示地图周边流光 / 边线动效 */
     showEdgeGlow: { type: Boolean, default: true },
+    /** 场景特效开关（与地图同一 3D 空间，随旋转 / 倾斜 / 缩放同步）：下雨 */
+    sceneRain: { type: Boolean, default: false },
+    /** 场景特效：下雪 */
+    sceneSnow: { type: Boolean, default: false },
+    /** 场景特效：刮风（地图上方的流动风带） */
+    sceneWind: { type: Boolean, default: false },
+    /** 场景特效：太阳（世界空间固定方位的 3D 高空太阳） */
+    sceneSun: { type: Boolean, default: false },
+    /** 场景特效：多云（世界空间高处的 3D 云团，缓慢飘移） */
+    sceneCloud: { type: Boolean, default: false },
+    /** 场景特效：科技数字（环绕地图的 3D 全息数字流） */
+    sceneTech: { type: Boolean, default: false },
+    /** 场景特效：上升粒子（从地图顶面升起的发光粒子） */
+    sceneParticles: { type: Boolean, default: false },
     /** 光柱样式：'beam' 光束 | 'stardust' 星尘光柱 | 'cone' 光锥 */
     pillarStyle: { type: String, default: 'beam' },
     /** 柱状图文字标签样式：'pill' 胶囊 | 'tech' 科技框 | 'pointer' 气泡（标签颜色按分组颜色区分） */
@@ -311,6 +325,13 @@ export default {
     showHex() { this.syncOptions(); },
     showCompass() { this.syncOptions(); },
     showEdgeGlow() { this.syncOptions(); },
+    sceneRain() { this.syncOptions(); },
+    sceneSnow() { this.syncOptions(); },
+    sceneWind() { this.syncOptions(); },
+    sceneSun() { this.syncOptions(); },
+    sceneCloud() { this.syncOptions(); },
+    sceneTech() { this.syncOptions(); },
+    sceneParticles() { this.syncOptions(); },
     pillarStyle() { this.syncOptions(); },
     pillarLabelStyle() { this.syncOptions(); if (this.engine) this.engine.refreshMarkers(); },
     pillarLabelColor() { this.syncOptions(); if (this.engine) this.engine.refreshMarkers(); },
@@ -441,6 +462,13 @@ export default {
         showHex: this.showHex,
         showCompass: this.showCompass,
         showEdgeGlow: this.showEdgeGlow,
+        sceneRain: this.sceneRain,
+        sceneSnow: this.sceneSnow,
+        sceneWind: this.sceneWind,
+        sceneSun: this.sceneSun,
+        sceneCloud: this.sceneCloud,
+        sceneTech: this.sceneTech,
+        sceneParticles: this.sceneParticles,
         pillarStyle: this.pillarStyle,
         pillarLabelStyle: this.pillarLabelStyle,
         pillarLabelColor: this.pillarLabelColor,

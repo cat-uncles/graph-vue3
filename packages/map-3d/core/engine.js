@@ -37,6 +37,13 @@ export function createRegionMap3D(options = {}) {
     showHex: true,
     showCompass: true,
     showEdgeGlow: true,
+    sceneRain: false,
+    sceneSnow: false,
+    sceneWind: false,
+    sceneSun: false,
+    sceneCloud: false,
+    sceneTech: false,
+    sceneParticles: false,
     pillarStyle: 'beam',
     pillarLabelStyle: 'pill',
     pillarLabelColor: '',
@@ -257,6 +264,91 @@ let ctx = null, canvasEl = null, dpr = 1, W = 0, H = 0, animId = 0, ro = null
 let shadowCanvas = null, shadowCtx = null, shadowCacheKey = ''
 let wallShadeCache = null
 let shapes = [], markersData = [], labelEls = [], particles = []
+/* ---------- 场景特效种子（与地图同一 3D 空间：世界坐标经 proj() 投影，随视角旋转 / 倾斜 / 缩放） ---------- */
+let sceneSeeds = null
+const buildSceneSeeds = () => {
+  const rnd = Math.random
+  return {
+    rain: Array.from({ length: 110 }, () => ({
+      x: rnd() * 2.3 - 1.15, z: rnd() * 2.3 - 1.15, y0: rnd(),
+      speed: 0.62 + rnd() * 0.42, len: 3.2 + rnd() * 2.8, w: 0.8 + rnd() * 0.8
+    })),
+    snow: Array.from({ length: 96 }, () => ({
+      x: rnd() * 2.2 - 1.1, z: rnd() * 2.2 - 1.1, y0: rnd(),
+      speed: 0.055 + rnd() * 0.085, size: 0.28 + rnd() * 0.5, ph: rnd() * 6.28,
+      sw: 0.7 + rnd() * 0.8, sad: 0.022 + rnd() * 0.035, a: 0.55 + rnd() * 0.45
+    })),
+    wind: Array.from({ length: 16 }, () => ({
+      x0: rnd(), y: 0.14 + rnd() * 0.5, z: rnd() * 1.8 - 0.9,
+      len: 0.3 + rnd() * 0.42, speed: 0.42 + rnd() * 0.5, phase: rnd() * 6.28,
+      curve: (rnd() * 2 - 1) * 0.12, rise: 0.03 + rnd() * 0.07
+    })),
+    tech: Array.from({ length: 12 }, (_, i) => ({
+      a: (i / 12) * Math.PI * 2 + (rnd() - 0.5) * 0.14,
+      r: 1.12 + rnd() * 0.22, len: 5 + Math.floor(rnd() * 3),
+      speed: 0.16 + rnd() * 0.18, offset: rnd(), size: 0.85 + rnd() * 0.5,
+      glyphs: Array.from({ length: 12 }, () => String(Math.floor(rnd() * 2)))
+    })),
+    // 云团放在地图北侧上方（屏幕上方可见区域），高度适中：默认视角即可看到，旋转 / 倾斜时随世界一起变化
+    cloud: Array.from({ length: 4 }, () => ({
+      x0: rnd(), y: 0.12 + rnd() * 0.18, z: -(0.74 + rnd() * 0.2),
+      speed: 0.014 + rnd() * 0.014, scale: 0.8 + rnd() * 0.5,
+      puffs: Array.from({ length: 4 }, (_, k) => ({
+        dx: (k - 1.5) * 0.1 + (rnd() - 0.5) * 0.04,
+        dy: rnd() * 0.05,
+        dz: (rnd() - 0.5) * 0.1,
+        r: 0.11 + rnd() * 0.07
+      }))
+    })),
+    rise: Array.from({ length: 48 }, () => ({
+      x: 0, z: 0, phase: rnd(), speed: 0.28 + rnd() * 0.32, size: 0.22 + rnd() * 0.34,
+      ph: rnd() * 6.28, sway: 0.5 + rnd() * 1.1, ready: false, lastPhase: 0
+    }))
+  }
+}
+/* 场景特效预渲染精灵：径向渐变等开销较大的绘制只做一次，每帧 drawImage 复用（避免逐帧创建渐变 / 多次填充造成卡顿） */
+const SCENE_SPRITES = new Map()
+const sceneSprite = (key, size, paint) => {
+  let c = SCENE_SPRITES.get(key)
+  if (c) return c
+  if (typeof document === 'undefined') return null
+  c = document.createElement('canvas')
+  c.width = size; c.height = size
+  const g = c.getContext('2d')
+  if (!g) return null
+  paint(g, size)
+  SCENE_SPRITES.set(key, c)
+  return c
+}
+const dotSprite = (key, stops) => sceneSprite(key, 64, (g, s) => {
+  const h = s / 2
+  const gr = g.createRadialGradient(h, h, 0, h, h, h)
+  stops.forEach((st) => gr.addColorStop(st[0], st[1]))
+  g.fillStyle = gr
+  g.fillRect(0, 0, s, s)
+})
+const snowSprite = () => dotSprite('snow', [[0, 'rgba(255,255,255,1)'], [0.28, 'rgba(255,255,255,0.92)'], [0.55, 'rgba(255,255,255,0.34)'], [1, 'rgba(255,255,255,0)']])
+const sunGlowSprite = () => dotSprite('sunGlow', [[0, 'rgba(255,224,140,0.6)'], [0.35, 'rgba(255,190,90,0.24)'], [1, 'rgba(255,170,60,0)']])
+const sunDiscSprite = () => sceneSprite('sunDisc', 128, (g, s) => {
+  const h = s / 2, r = h * 0.84
+  const gr = g.createRadialGradient(h - r * 0.28, h - r * 0.3, r * 0.1, h, h, r)
+  gr.addColorStop(0, '#fffbe6'); gr.addColorStop(0.55, '#ffe07a'); gr.addColorStop(1, '#ff9f3a')
+  g.fillStyle = gr
+  g.beginPath(); g.arc(h, h, r, 0, Math.PI * 2); g.fill()
+  g.strokeStyle = 'rgba(255,236,170,0.85)'; g.lineWidth = Math.max(1, r * 0.05); g.stroke()
+})
+const cloudPuffSprite = (hi, lo) => sceneSprite('cloud|' + hi.join(',') + '|' + lo.join(','), 96, (g, s) => {
+  const h = s / 2
+  const gr = g.createRadialGradient(h, h * 0.72, h * 0.14, h, h, h)
+  gr.addColorStop(0, formatRgba(hi[0], hi[1], hi[2], 0.68))
+  gr.addColorStop(0.5, formatRgba(hi[0], hi[1], hi[2], 0.36))
+  gr.addColorStop(0.8, formatRgba(lo[0], lo[1], lo[2], 0.16))
+  gr.addColorStop(1, formatRgba(lo[0], lo[1], lo[2], 0))
+  g.fillStyle = gr
+  g.fillRect(0, 0, s, s)
+})
+const techGlowSprite = (bright) => dotSprite('techGlow|' + bright.join(','), [[0, formatRgba(bright[0], bright[1], bright[2], 0.45)], [1, formatRgba(bright[0], bright[1], bright[2], 0)]])
+const riseSprite = (glow) => dotSprite('rise|' + glow.join(','), [[0, 'rgba(255,255,255,0.95)'], [0.22, formatRgba(glow[0], glow[1], glow[2], 0.8)], [0.5, formatRgba(glow[0], glow[1], glow[2], 0.24)], [1, formatRgba(glow[0], glow[1], glow[2], 0)]])
 let outlineRings = [], outlineSign = [], outlineRadius = 62
 let timelineBase = 0
 // 切换地图 / 仅数据刷新时地图本体立即呈现（不从 0 淡入），避免旧地图 → 空白 → 新地图淡入的闪动
@@ -1091,6 +1183,20 @@ const drawFrame = (t, immediate = false) => {
     layerEnd(FLY_START, FLY_STAGGER, FLY_DUR, allFlyLines.length)
   ) + 60
   const bgReveal = mapRevealInstant ? 1 : Math.max(0, Math.min(1, (tl - dynBgStart) / BG_T))
+  // 场景特效出场：按时间轴最后出现——等动态背景完全淡入后再整体淡入
+  const sceneRevealRaw = mapRevealInstant ? 1 : Math.max(0, Math.min(1, (tl - (dynBgStart + BG_T)) / 560))
+  const sceneK = sceneRevealRaw * sceneRevealRaw * (3 - 2 * sceneRevealRaw)
+  // 场景世界基准半径与屏幕缩放系数（各特效均基于世界坐标 proj()，随旋转 / 倾斜 / 缩放同步变化）
+  const sceneR = Math.max(40, outlineRadius || 60)
+  const s3 = view.scale * projK
+  if (!sceneSeeds) sceneSeeds = buildSceneSeeds()
+  const pickRisePos = (pt) => {
+    for (let k = 0; k < 14; k++) {
+      const x = (Math.random() * 2 - 1) * 0.9, z = (Math.random() * 2 - 1) * 0.9
+      if (!shapes.length || pointInsideShapes(x * sceneR, z * sceneR)) { pt.x = x; pt.z = z; return }
+    }
+    pt.x = (Math.random() * 2 - 1) * 0.5; pt.z = (Math.random() * 2 - 1) * 0.5
+  }
   const edgeReveal = (mapRevealInstant || mapOnlyInstant) ? 1 : Math.max(0, Math.min(1, (tl - MAP_T - 40) / 320))
   const regionColored = shapes.some((sh) => sh && (sh._colorOverride || (sh._t != null && sh._t >= 0)))
   // 下钻 / 返回切换地图时：新地图从 0.86 倍平滑放大到 1，形成切换过渡（首次打开不播放）
@@ -1853,6 +1959,83 @@ const drawFrame = (t, immediate = false) => {
   }
   ctx.restore()
   // 下钻 / 返回 过渡闪圈）
+
+  /* ---------- 场景天空层（太阳 / 多云）：绘制在地图之前，与地图共用同一 3D 世界坐标，随旋转 / 倾斜 / 缩放同步 ---------- */
+  if (sceneK > 0 && (cfg.sceneSun || cfg.sceneCloud)) {
+    const sr = sceneR
+    if (cfg.sceneSun) {
+      // 太阳：世界空间「地图左上方」的高空天体（高度贴近默认视角可见范围，缩小 / 旋转时仍与地图同处一个 3D 空间）
+      const c = proj(-sr * 0.78, sr * 0.34, -sr * 0.56)
+      const rad = Math.max(8, sr * 0.12 * s3)
+      if (c.x > -rad * 4 && c.x < W + rad * 4 && c.y > -rad * 4 && c.y < H + rad * 4) {
+        ctx.save()
+        ctx.globalAlpha = sceneK
+        // 外层暖色光晕（预渲染精灵，每帧 drawImage）
+        const glowSp = sunGlowSprite()
+        if (glowSp) ctx.drawImage(glowSp, c.x - rad * 3.6, c.y - rad * 3.6, rad * 7.2, rad * 7.2)
+        // 旋转光芒（长短交替 + 呼吸脉冲）
+        ctx.save()
+        ctx.translate(c.x, c.y)
+        ctx.rotate(sec * 0.16)
+        ctx.fillStyle = 'rgba(255,205,96,0.42)'
+        for (let i = 0; i < 12; i++) {
+          const a = (i / 12) * Math.PI * 2
+          const long = i % 2 === 0
+          const pulse = 0.72 + 0.28 * Math.sin(sec * 1.8 + i * 1.7)
+          const r1 = rad * 1.35, r2 = rad * (long ? 2.85 : 2.15) * pulse
+          const w = rad * (long ? 0.17 : 0.11)
+          const ca = Math.cos(a), sa = Math.sin(a)
+          ctx.beginPath()
+          ctx.moveTo(ca * r1 - sa * w, sa * r1 + ca * w)
+          ctx.lineTo(ca * r2, sa * r2)
+          ctx.lineTo(ca * r1 + sa * w, sa * r1 - ca * w)
+          ctx.closePath()
+          ctx.fill()
+        }
+        ctx.restore()
+        // 日面（预渲染精灵；精灵内日面半径占画布 0.84）
+        const discSp = sunDiscSprite()
+        if (discSp) {
+          const half = rad / 0.84
+          ctx.drawImage(discSp, c.x - half, c.y - half, half * 2, half * 2)
+        } else {
+          ctx.fillStyle = '#ffe07a'
+          ctx.beginPath(); ctx.arc(c.x, c.y, rad, 0, Math.PI * 2); ctx.fill()
+        }
+        ctx.restore()
+      }
+    }
+    if (cfg.sceneCloud) {
+      // 多云：地图上方偏北的云团（多个柔边云朵组成），沿世界 X 轴缓慢飘移并循环，按景深排序绘制（精灵复用）
+      const cloudHi = hexToRgb(mixRgb(pal.c6, '#ffffff', 0.86))
+      const cloudLo = hexToRgb(mixRgb(pal.c8, '#ffffff', 0.55))
+      const puffSp = cloudPuffSprite(cloudHi, cloudLo)
+      const puffs = []
+      for (const cl of sceneSeeds.cloud) {
+        const nx = (((cl.x0 + sec * cl.speed) % 1) + 1) % 1
+        const edge = Math.min(1, Math.min(nx, 1 - nx) / 0.12)
+        if (edge <= 0.02) continue
+        const x = (nx * 2.4 - 1.2) * sr
+        const bob = Math.sin(sec * 0.45 + cl.x0 * 9) * 0.02 * sr
+        const cy = cl.y * sr + bob
+        for (const pf of cl.puffs) {
+          const p = proj(x + pf.dx * sr * cl.scale, cy + pf.dy * sr * cl.scale, (cl.z + pf.dz) * sr)
+          puffs.push({ x: p.x, y: p.y, z: p.z, rad: Math.max(2, pf.r * sr * cl.scale * s3), edge })
+        }
+      }
+      puffs.sort((a, b) => a.z - b.z)
+      ctx.save()
+      if (puffSp) {
+        for (const pf of puffs) {
+          const df = 0.55 + 0.45 * Math.max(0, Math.min(1, (pf.z / (sr * 1.2) + 1) / 2))
+          ctx.globalAlpha = sceneK * pf.edge * df
+          const R = pf.rad * 1.6
+          ctx.drawImage(puffSp, pf.x - R, pf.y - R, R * 2, R * 2)
+        }
+      }
+      ctx.restore()
+    }
+  }
 
   /* ---------- 立体地图：整体一块 + 悬停板块抬升 ---------- */
   // 所有板块统一颜色（不再区分色块），相邻共享边不生成侧墙，视觉上是一整块立体底座
@@ -3418,6 +3601,184 @@ const drawFrame = (t, immediate = false) => {
     ctx.restore()
   })
 
+  /* ---------- 场景特效（下雨 / 下雪 / 刮风 / 科技数字 / 上升粒子）：全部在世界坐标中经 proj() 投影，与地图一起旋转 / 倾斜 / 缩放 ---------- */
+  if (sceneK > 0 && (cfg.sceneRain || cfg.sceneSnow || cfg.sceneWind || cfg.sceneTech || cfg.sceneParticles)) {
+    const sr = sceneR
+    // 下雨：3D 空间体积内的斜向雨丝，按景深分档批量描边（近亮远淡）
+    if (cfg.sceneRain) {
+      const rainRgb = hexToRgb(mixRgb(pal.c9, '#ffffff', 0.3))
+      const topY = sr * 1.45
+      const buckets = [[], [], [], [], [], []]
+      for (const d of sceneSeeds.rain) {
+        const yNorm = (((d.y0 - sec * d.speed) % 1) + 1) % 1
+        const y = yNorm * topY + 1
+        const wx = d.x * sr, wz = d.z * sr
+        const p1 = proj(wx, y, wz)
+        if (p1.x < -40 || p1.x > W + 40 || p1.y < -60 || p1.y > H + 60) continue
+        const p2 = proj(wx + d.len * 0.24, y - d.len, wz + d.len * 0.06)
+        const dep = Math.max(0, Math.min(1, (p1.z / (sr * 1.3) + 1) / 2))
+        const bk = Math.min(5, Math.max(0, Math.floor(dep * 6)))
+        buckets[bk].push(p1.x, p1.y, p2.x, p2.y)
+      }
+      ctx.save()
+      ctx.globalAlpha = sceneK
+      ctx.lineCap = 'round'
+      for (let b = 0; b < 6; b++) {
+        const arr = buckets[b]
+        if (!arr.length) continue
+        const dep = (b + 0.5) / 6
+        ctx.strokeStyle = rgba(rainRgb, 0.2 + 0.5 * dep)
+        ctx.lineWidth = 0.9 + dep * 0.9
+        ctx.beginPath()
+        for (let k = 0; k < arr.length; k += 4) { ctx.moveTo(arr[k], arr[k + 1]); ctx.lineTo(arr[k + 2], arr[k + 3]) }
+        ctx.stroke()
+      }
+      ctx.restore()
+    }
+    // 下雪：3D 空间体积内的雪花（缓慢下落 + 左右摆动 + 闪烁），使用预渲染柔光雪花精灵（每片一次 drawImage）
+    if (cfg.sceneSnow) {
+      const snowSp = snowSprite()
+      const topY = sr * 1.35
+      ctx.save()
+      if (snowSp) {
+        for (const f of sceneSeeds.snow) {
+          const yNorm = (((f.y0 - sec * f.speed) % 1) + 1) % 1
+          const y = yNorm * topY + 1
+          const sw = Math.sin(sec * f.sw + f.ph) * f.sad
+          const sw2 = Math.cos(sec * f.sw * 0.7 + f.ph) * f.sad * 0.6
+          const p = proj((f.x + sw) * sr, y, (f.z + sw2) * sr)
+          if (p.x < -20 || p.x > W + 20 || p.y < -20 || p.y > H + 20) continue
+          const dep = Math.max(0, Math.min(1, (p.z / (sr * 1.25) + 1) / 2))
+          const rad = Math.max(0.8, f.size * s3 * (0.55 + 0.6 * dep))
+          const tw = 0.75 + 0.25 * Math.sin(sec * 1.6 + f.ph * 2)
+          ctx.globalAlpha = sceneK * f.a * tw * (0.35 + 0.65 * dep)
+          const R = rad * 2.6
+          ctx.drawImage(snowSp, p.x - R, p.y - R, R * 2, R * 2)
+        }
+      }
+      ctx.restore()
+    }
+    // 刮风：地图上方不同高度流动的风带（迎头渐亮、尾部渐淡的弯曲拖尾）
+    if (cfg.sceneWind) {
+      const windRgb = hexToRgb(mixRgb(pal.c8, '#ffffff', 0.35))
+      const segs = 6
+      ctx.save()
+      ctx.globalAlpha = sceneK
+      ctx.lineCap = 'round'
+      for (const w of sceneSeeds.wind) {
+        const hx = (((w.x0 + sec * w.speed * 0.24) % 1) + 1) % 1
+        const edge = Math.min(1, Math.min(hx, 1 - hx) / 0.1)
+        if (edge <= 0.02) continue
+        const headX = -1.3 + hx * 2.6
+        let prev = null
+        for (let k = 0; k <= segs; k++) {
+          const u = k / segs
+          const nx = headX - (1 - u) * w.len
+          const nz = w.z + Math.sin(u * 3.1 + w.phase + sec * 0.9) * w.curve
+          const ny = w.y + Math.sin(u * Math.PI) * w.rise
+          const p = proj(nx * sr, ny * sr, nz * sr)
+          if (prev) {
+            const dep = Math.max(0, Math.min(1, (p.z / (sr * 1.3) + 1) / 2))
+            ctx.beginPath(); ctx.moveTo(prev.x, prev.y); ctx.lineTo(p.x, p.y)
+            ctx.strokeStyle = rgba(windRgb, (0.06 + 0.5 * u * u) * edge * (0.45 + 0.55 * dep))
+            ctx.lineWidth = (0.7 + 1.7 * u) * (0.7 + 0.5 * dep)
+            ctx.stroke()
+          }
+          prev = p
+        }
+      }
+      ctx.restore()
+    }
+    // 科技数字：环绕地图的 3D 全息数字流（0/1 沿垂直方向下落，列头高亮光点 + 引导细线；字体每列只设置一次）
+    if (cfg.sceneTech) {
+      const techRgb = hexToRgb(mixRgb(pal.c8, '#ffffff', 0.25))
+      const techBright = hexToRgb(mixRgb(pal.c6, '#ffffff', 0.85))
+      const headSp = techGlowSprite(techBright)
+      const baseY = 6
+      const topH = sr * 1.05
+      const stepY = sr * 0.085
+      ctx.save()
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.lineWidth = 1
+      for (const col of sceneSeeds.tech) {
+        const wx = Math.cos(col.a) * col.r * sr
+        const wz = Math.sin(col.a) * col.r * sr
+        const pBottom = proj(wx, baseY, wz)
+        const pTop = proj(wx, baseY + topH, wz)
+        // 列引导细线（静态透明度描边，避免逐帧创建渐变）
+        ctx.strokeStyle = rgba(techRgb, 0.13)
+        ctx.beginPath(); ctx.moveTo(pBottom.x, pBottom.y); ctx.lineTo(pTop.x, pTop.y); ctx.stroke()
+        const head = (((sec * col.speed + col.offset) % 1) + 1) % 1
+        const yHead = baseY + head * topH
+        const tick = Math.floor(sec * 2.5 + col.offset * 5)
+        const fs = Math.max(7, 2.1 * s3 * col.size)
+        ctx.font = `700 ${fs.toFixed(0)}px "Consolas","SFMono-Regular",monospace`
+        for (let k = 0; k < col.len; k++) {
+          const y = yHead - k * stepY
+          if (y < baseY) continue
+          const p = proj(wx, y, wz)
+          if (p.x < -40 || p.x > W + 40 || p.y < -40 || p.y > H + 40) continue
+          const dep = Math.max(0, Math.min(1, (p.z / (sr * 1.25) + 1) / 2))
+          const fade = 1 - k / col.len
+          const glyph = col.glyphs[(tick + k) % 12]
+          if (k === 0) {
+            if (headSp) {
+              ctx.globalAlpha = sceneK * 0.8
+              ctx.drawImage(headSp, p.x - fs * 1.7, p.y - fs * 1.7, fs * 3.4, fs * 3.4)
+              ctx.globalAlpha = sceneK
+            }
+            ctx.fillStyle = rgba(techBright, 0.9 * (0.5 + 0.5 * dep))
+          } else {
+            ctx.fillStyle = rgba(techRgb, 0.5 * fade * (0.35 + 0.65 * dep))
+          }
+          ctx.fillText(glyph, p.x, p.y)
+        }
+      }
+      ctx.restore()
+    }
+    // 上升粒子：从地图顶面升起的发光粒子（在地图板块范围内生成，上升过程中淡入淡出 + 轻微摆动 + 短拖尾）
+    if (cfg.sceneParticles) {
+      const glowRgb = hexToRgb(mixRgb(pal.c8, '#ffffff', 0.2))
+      const riseSp = riseSprite(glowRgb)
+      ctx.save()
+      ctx.lineCap = 'round'
+      for (const pt of sceneSeeds.rise) {
+        if (!pt.ready) { pickRisePos(pt); pt.ready = true; pt.lastPhase = 0 }
+        let ph = pt.phase + sec * pt.speed * 0.42
+        ph = ph - Math.floor(ph)
+        if (ph < pt.lastPhase) pickRisePos(pt)
+        pt.lastPhase = ph
+        const wx = pt.x * sr + Math.sin(sec * 1.3 + pt.ph) * pt.sway
+        const wz = pt.z * sr + Math.cos(sec * 1.1 + pt.ph) * pt.sway * 0.6
+        const y = DEPTH + 0.6 + ph * sr * 0.62
+        const p = proj(wx, y, wz)
+        if (p.x < -30 || p.x > W + 30 || p.y < -30 || p.y > H + 30) continue
+        const dep = Math.max(0, Math.min(1, (p.z / (sr * 1.25) + 1) / 2))
+        const fade = Math.sin(Math.min(1, ph * 1.15) * Math.PI)
+        if (fade <= 0.02) continue
+        const rad = Math.max(1, pt.size * s3 * (0.55 + 0.5 * dep))
+        const ga = fade * (0.35 + 0.65 * dep)
+        // 上拖短尾
+        const pTail = proj(wx, y - 1.9, wz)
+        ctx.globalAlpha = sceneK
+        ctx.strokeStyle = rgba(glowRgb, 0.4 * ga)
+        ctx.lineWidth = Math.max(0.8, rad * 0.5)
+        ctx.beginPath(); ctx.moveTo(pTail.x, pTail.y); ctx.lineTo(p.x, p.y); ctx.stroke()
+        // 柔光 + 亮芯（预渲染精灵，一次 drawImage）
+        if (riseSp) {
+          ctx.globalAlpha = sceneK * ga
+          const R = rad * 3.2
+          ctx.drawImage(riseSp, p.x - R, p.y - R, R * 2, R * 2)
+        } else {
+          ctx.fillStyle = rgba(glowRgb, 0.3 * ga)
+          ctx.beginPath(); ctx.arc(p.x, p.y, rad * 2.2, 0, Math.PI * 2); ctx.fill()
+        }
+      }
+      ctx.restore()
+    }
+  }
+
   // 标签动画期间逐帧更新，稳定后降频
   const labelAnim = tl < LABEL_START + labelEls.length * LABEL_STAGGER + LABEL_DUR + 80
   updateLabels(labelAnim || frameCount % 3 === 0, tl)
@@ -3884,6 +4245,13 @@ const buildExportSnapshot = (options = {}) => {
       decorSize: cfg.decorSize,
       staticBgSize: cfg.staticBgSize,
       dynamicBgSize: cfg.dynamicBgSize,
+      sceneRain: cfg.sceneRain,
+      sceneSnow: cfg.sceneSnow,
+      sceneWind: cfg.sceneWind,
+      sceneSun: cfg.sceneSun,
+      sceneCloud: cfg.sceneCloud,
+      sceneTech: cfg.sceneTech,
+      sceneParticles: cfg.sceneParticles,
       edgeGlowStyle: cfg.edgeGlowStyle,
       edgeGlowSize: cfg.edgeGlowSize,
       textColor: cfg.textColor,
@@ -4431,7 +4799,7 @@ const exportTemplate = async (options = {}) => {
         flyLines: '轨迹飞线：lines[{ from:[经度,纬度], to:[经度,纬度], color, height 弧高, width 线宽, speed 速度, tail 尾迹, group, style(comet/dash/pulse/plane/double) }]。',
         regions: '板块数据：data[{ adcode 行政区划代码(可选), name 板块名称, value 数值, label 指标名, unit 单位, color 颜色覆盖(可选) }]；labelStyle(plain/pill/tech)。'
       },
-      appearance: '外观配置：palette、backgroundStyle(hex/dots/pulse/rings/none)、staticBackgroundStyle(grid/dotGrid/none)、compassStyle(hud/rotate/none)、decorSize、edgeGlowStyle(flow/breath/dash/none)、edgeGlowSize、textColor、textStrokeColor、textSize、hiddenGroups 数组。'
+      appearance: '外观配置：palette、backgroundStyle(hex/dots/pulse/rings/none)、staticBackgroundStyle(grid/dotGrid/none)、compassStyle(hud/rotate/none)、decorSize、edgeGlowStyle(flow/breath/dash/none)、edgeGlowSize、sceneRain/sceneSnow/sceneWind/sceneSun/sceneCloud/sceneTech/sceneParticles 场景特效开关（3D 场景，随地图旋转 / 倾斜 / 缩放）、textColor、textStrokeColor、textSize、hiddenGroups 数组。'
     },
     map: { path: [], currentName: '', markerUnitName: '双高院校' },
     layers: {
@@ -4464,6 +4832,13 @@ const exportTemplate = async (options = {}) => {
       decorSize: cfg.decorSize,
       staticBgSize: cfg.staticBgSize,
       dynamicBgSize: cfg.dynamicBgSize,
+      sceneRain: cfg.sceneRain,
+      sceneSnow: cfg.sceneSnow,
+      sceneWind: cfg.sceneWind,
+      sceneSun: cfg.sceneSun,
+      sceneCloud: cfg.sceneCloud,
+      sceneTech: cfg.sceneTech,
+      sceneParticles: cfg.sceneParticles,
       edgeGlowStyle: cfg.edgeGlowStyle,
       edgeGlowSize: cfg.edgeGlowSize,
       textColor: cfg.textColor,

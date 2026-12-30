@@ -31,6 +31,13 @@
         :show-hex="showHex"
         :show-compass="showCompass"
         :show-edge-glow="showEdgeGlow"
+        :scene-rain="sceneRain"
+        :scene-snow="sceneSnow"
+        :scene-wind="sceneWind"
+        :scene-sun="sceneSun"
+        :scene-cloud="sceneCloud"
+        :scene-tech="sceneTech"
+        :scene-particles="sceneParticles"
         :pillar-style="pillarStyle"
         :pillar-label-style="pillarLabelStyle"
         :pillar-label-color="pillarLabelColor"
@@ -694,6 +701,13 @@ const API_PROPS = [
   ['showHex', 'Boolean', 'true', '是否显示蜂窝背景'],
   ['showCompass', 'Boolean', 'true', '是否显示指南针与轨道'],
   ['showEdgeGlow', 'Boolean', 'true', '是否显示地图周边流光 / 边界动效'],
+  ['sceneRain', 'Boolean', 'false', '场景特效 · 下雨：世界空间 3D 斜向雨丝，与地图一起旋转 / 倾斜 / 缩放'],
+  ['sceneSnow', 'Boolean', 'false', '场景特效 · 下雪：世界空间 3D 飘落雪花'],
+  ['sceneWind', 'Boolean', 'false', '场景特效 · 刮风：地图上方流动的风带'],
+  ['sceneSun', 'Boolean', 'false', '场景特效 · 太阳：世界空间固定方位的高空太阳'],
+  ['sceneCloud', 'Boolean', 'false', '场景特效 · 多云：高空云团缓慢飘移'],
+  ['sceneTech', 'Boolean', 'false', '场景特效 · 科技数字：环绕地图的 3D 全息数字流'],
+  ['sceneParticles', 'Boolean', 'false', '场景特效 · 上升粒子：从地图顶面升起的发光粒子'],
   ['edgeGlowStyle', 'String', 'flow', "边界流光样式：'flow' 巡游流光 | 'breath' 呼吸 | 'dash' 虚线 | 'none' 无"],
   ['backgroundStyle', 'String', 'hex', "动态背景样式：'hex' 蜂窝 | 'dots' 星点阵（密）| 'pulse' 脉冲（平滑光带由中心向外加速扩散，径向渐变无线条）| 'rings' 同心波纹（慢速）| 'none' 无"],
   ['staticBackgroundStyle', 'String', 'none', "静态背景样式（独立于动态背景，可同时显示）：'grid' 网格（纯正方形网格线）| 'dotGrid' 点阵网格（网格线 + 交点十字 + 规则点阵，参考 ThreeMaps Grid.js）| 'none' 无"],
@@ -861,6 +875,13 @@ export default {
       showHex: true,
       showCompass: true,
       showEdgeGlow: true,
+      sceneRain: false,
+      sceneSnow: false,
+      sceneWind: false,
+      sceneSun: false,
+      sceneCloud: false,
+      sceneTech: false,
+      sceneParticles: false,
       pillarStyle: 'beam',
       pillarLabelStyle: 'pill',
       pillarLabelColor: '',
@@ -969,7 +990,7 @@ export default {
   computed: {
     panelState() {
       const obj = {};
-      const keys = ['backgroundStyle','compassStyle','customPalette','decorSize','dynamicBgSize','edgeGlowSize','edgeGlowStyle','flyLineSize','flyLineStyle','hoverFocus','liftOnHover','markerLabelStyle','markerSize','markerStyle','pillarLabelColor','pillarLabelLight','pillarLabelStyle','pillarSize','pillarStyle','regionColorScale','regionLabelStyle','rippleLabelStyle','rippleSize','rippleStyle','showFlyLines','showLegend','showMarkerLabels','showMarkers','showPillarLabels','showPillars','showRegionColors','showRegionLabels','showRippleLabels','showRipples','showTooltip','staticBackgroundStyle','staticBgSize','texMode','textColor','textSize','textStrokeColor','theme','themeAlpha','toolbarFollowTheme','mapGradient','mapGradientColors','innerWall','baseColor','showBase','baseOpacity','mapRevealInstant','mapOnlyInstant','regionBorderColor','liftBorderColor','outerBorderWidth','outerBorderColor','viewPitch','viewPreset','viewYaw','regionText'];
+      const keys = ['backgroundStyle','compassStyle','customPalette','decorSize','dynamicBgSize','edgeGlowSize','edgeGlowStyle','flyLineSize','flyLineStyle','hoverFocus','liftOnHover','markerLabelStyle','markerSize','markerStyle','pillarLabelColor','pillarLabelLight','pillarLabelStyle','pillarSize','pillarStyle','regionColorScale','regionLabelStyle','rippleLabelStyle','rippleSize','rippleStyle','showFlyLines','showLegend','showMarkerLabels','showMarkers','showPillarLabels','showPillars','showRegionColors','showRegionLabels','showRippleLabels','showRipples','showTooltip','staticBackgroundStyle','staticBgSize','texMode','textColor','textSize','textStrokeColor','theme','themeAlpha','toolbarFollowTheme','mapGradient','mapGradientColors','innerWall','baseColor','showBase','baseOpacity','mapRevealInstant','mapOnlyInstant','regionBorderColor','liftBorderColor','outerBorderWidth','outerBorderColor','viewPitch','viewPreset','viewYaw','regionText','sceneRain','sceneSnow','sceneWind','sceneSun','sceneCloud','sceneTech','sceneParticles'];
       keys.forEach((k) => Object.defineProperty(obj, k, {
         enumerable: true,
         get: () => (k === 'regionText' ? this.regionTextState : this[k]),
@@ -1381,6 +1402,9 @@ export default {
       if (typeof app.textColor === 'string') this.textColor = app.textColor;
       if (typeof app.textStrokeColor === 'string') this.textStrokeColor = app.textStrokeColor;
       if (Array.isArray(app.hiddenGroups)) this.hiddenGroups = app.hiddenGroups.map(String);
+      ['sceneRain', 'sceneSnow', 'sceneWind', 'sceneSun', 'sceneCloud', 'sceneTech', 'sceneParticles'].forEach((k) => {
+        if (typeof app[k] === 'boolean') this[k] = app[k];
+      });
     },
     async doImport() {
       if (!this.importParsed || this.importBusy) return;

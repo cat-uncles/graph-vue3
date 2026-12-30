@@ -85,6 +85,13 @@ export default {
 | showHex | Boolean | `true` | 是否显示蜂窝背景 |
 | showCompass | Boolean | `true` | 是否显示指南针与轨道 |
 | showEdgeGlow | Boolean | `true` | 是否显示地图周边流光 / 边界动效 |
+| sceneRain | Boolean | `false` | 场景特效 · 下雨：世界空间 3D 斜向雨丝，与地图一起旋转 / 倾斜 / 缩放 |
+| sceneSnow | Boolean | `false` | 场景特效 · 下雪：世界空间 3D 飘落雪花 |
+| sceneWind | Boolean | `false` | 场景特效 · 刮风：地图上方流动的风带 |
+| sceneSun | Boolean | `false` | 场景特效 · 太阳：世界空间固定方位的高空太阳 |
+| sceneCloud | Boolean | `false` | 场景特效 · 多云：高空云团缓慢飘移 |
+| sceneTech | Boolean | `false` | 场景特效 · 科技数字：环绕地图的 3D 全息数字流 |
+| sceneParticles | Boolean | `false` | 场景特效 · 上升粒子：从地图顶面升起的发光粒子 |
 | pillarStyle | String | `'beam'` | 光柱样式：`'beam'` 光束 / `'stardust'` 星尘光柱（细亮白芯 + 底部承接圆环与小涟漪 + 动态上升星尘粒子，无外层阴影/光幕） / `'cone'` 光锥（原尖锥：修长立体发光圆锥 + 薄光晕呼吸灯 + 底部承接圆点与小涟漪） |
 | pillarLabelStyle | String | `'pill'` | 柱状图文字标签样式：`'pill'` 胶囊（圆点 + 进度色）/ `'tech'` 科技框（切角面板 + 霓虹描边 + 分组色发光）/ `'pointer'` 气泡（底部指向小三角 + 分组渐变底）；标签颜色默认按数据分组 `color` 区分，未指定时回退主题色 |
 | pillarLabelColor | String | `''` | 柱状图文字标签主色（留空跟随数据分组颜色 / 主题色） |

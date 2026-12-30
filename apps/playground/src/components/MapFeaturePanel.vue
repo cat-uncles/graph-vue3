@@ -114,6 +114,19 @@
           </div>
 
           <div class="md-pcard md-pcard--wide">
+            <div class="md-pcard-title">场景特效<span>与地图同一 3D 空间，随旋转 / 倾斜 / 缩放同步</span></div>
+            <div class="md-prow">
+              <button type="button" class="md-fbtn" :class="{ on: state.sceneRain }" :aria-pressed="state.sceneRain" title="3D 场景下雨：世界空间内的斜向雨丝，随视角旋转 / 倾斜 / 缩放" @click="state.sceneRain = !state.sceneRain">下雨</button>
+              <button type="button" class="md-fbtn" :class="{ on: state.sceneSnow }" :aria-pressed="state.sceneSnow" title="3D 场景下雪：世界空间内飘落的雪花" @click="state.sceneSnow = !state.sceneSnow">下雪</button>
+              <button type="button" class="md-fbtn" :class="{ on: state.sceneWind }" :aria-pressed="state.sceneWind" title="3D 场景刮风：地图上方流动的风带" @click="state.sceneWind = !state.sceneWind">刮风</button>
+              <button type="button" class="md-fbtn" :class="{ on: state.sceneSun }" :aria-pressed="state.sceneSun" title="3D 场景太阳：世界空间固定方位的高空太阳" @click="state.sceneSun = !state.sceneSun">太阳</button>
+              <button type="button" class="md-fbtn" :class="{ on: state.sceneCloud }" :aria-pressed="state.sceneCloud" title="3D 场景多云：高空云团缓慢飘移" @click="state.sceneCloud = !state.sceneCloud">多云</button>
+              <button type="button" class="md-fbtn" :class="{ on: state.sceneTech }" :aria-pressed="state.sceneTech" title="3D 场景科技数字：环绕地图的全息数字流" @click="state.sceneTech = !state.sceneTech">科技数字</button>
+              <button type="button" class="md-fbtn" :class="{ on: state.sceneParticles }" :aria-pressed="state.sceneParticles" title="3D 场景上升粒子：从地图顶面升起的发光粒子" @click="state.sceneParticles = !state.sceneParticles">上升粒子</button>
+            </div>
+          </div>
+
+          <div class="md-pcard md-pcard--wide">
             <div class="md-pcard-title">地图视角<span>预设角度 / 自定义俯仰与旋转（下钻 / 重置后保持）</span></div>
             <div class="md-prow">
               <span class="md-flabel">预设角度</span>
