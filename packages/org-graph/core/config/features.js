@@ -14,6 +14,8 @@ export const ORG_GRAPH_FEATURES = {
   flowDots: true,
   /** 异形卡片插图（卡片右侧的 3D 插图，取自项目现有主题素材） */
   cardImages: true,
+  /** 节点阴影（卡片 + 图标的融合投影；大图 / 压测 LOD 默认关闭，手动开启后大图也绘制，可能影响流畅度） */
+  shadows: true,
   /** 右上角导出按钮 / 导出弹窗 */
   export: true,
   /** 右上角导入按钮 / 导入弹窗（下载模板 + 导入任务 Excel） */

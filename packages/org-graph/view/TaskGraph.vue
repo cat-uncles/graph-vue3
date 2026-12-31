@@ -46,21 +46,30 @@ const props = defineProps({
 
 const emit = defineEmits(['update:features', 'import'])
 const featureState = reactive(normalizeFeatures(props.features))
+// 节点阴影：未显式配置时小图默认开启、大图（LOD）默认关闭；功能开关 / props.features 传入布尔值时以显式值为准
+const shadowOverride = ref(typeof props.features === 'object' && props.features && typeof props.features.shadows === 'boolean' ? props.features.shadows : null)
 watch(
   () => props.features,
-  (val) => { Object.assign(featureState, normalizeFeatures(val)) },
+  (val) => {
+    Object.assign(featureState, normalizeFeatures(val))
+    if (val && typeof val.shadows === 'boolean') shadowOverride.value = val.shadows
+  },
   { deep: true }
 )
 const F = computed(() => featureState)
+// 开关显示值：节点阴影按实际生效状态（未显式配置时大图默认关、小图开），其余直接取 featureState
+const featureOn = (it) => (it.key === 'shadows' ? shadowsOn.value : !!featureState[it.key])
 const toggleLegend = (it) => { if (it && it.showKey) show[it.showKey] = !show[it.showKey] }
 const setFeature = (key, val) => {
   featureState[key] = !!val
+  if (key === 'shadows') shadowOverride.value = !!val
   emit('update:features', Object.assign({}, featureState))
 }
 const FEATURE_SWITCH_ITEMS = [
   { key: 'legend', label: '左下角图例', desc: '画布左下角显示节点类型图例' },
   { key: 'flowDots', label: '连线流光点', desc: '沿父子连线流动的流光点动画' },
   { key: 'cardImages', label: '异形卡片插图', desc: '卡片右侧显示现有主题 3D 插图' },
+  { key: 'shadows', label: '节点阴影', desc: '卡片融合投影（大图默认关闭，开启后大图也绘制，可能影响流畅度）' },
   { key: 'export', label: '导出按钮', desc: '右上角显示导出按钮（打开导出弹窗）' },
   { key: 'import', label: '导入按钮', desc: '右上角显示导入按钮（下载模板 / 导入任务 Excel）' }
 ]
@@ -768,16 +777,23 @@ const wrapLines = (ctx, text, maxW, maxLines) => {
   }
   return lines
 }
+const BOX_PROJECT = { w: 410, h: 187 }
+const BOX_GROUP = { w: 388, h: 187 }
+const BOX_TASK = { w: 365, h: 187 }
+const BOX_FILE_3 = { w: 365, h: 187 }
+const BOX_FILE_4 = { w: 365, h: 214 }
+const BOX_FILE_5 = { w: 365, h: 242 }
+const BOX_FILE_6 = { w: 365, h: 269 }
 const nodeBox = (n) => {
-  if (n.type === 'project') return { w: 410, h: 187 }
-  if (n.type === 'group') return { w: 388, h: 187 }
+  if (n.type === 'project') return BOX_PROJECT
+  if (n.type === 'group') return BOX_GROUP
   // 佐证材料卡片：1~4 行与其它节点同高；5 行 184；超过 5 行（含“还有 n 份”）204
   if (n.type === 'file') {
     const cnt = n.files ? n.files.length : 0
     // 与其它节点一致：标签下方预留标题行高度后再排清单；1~3 行保持默认 164，4/5/超5行分别 188/212/236
-    return { w: 365, h: cnt <= 3 ? 187 : (cnt === 4 ? 214 : (cnt === 5 ? 242 : 269)) }
+    return cnt <= 3 ? BOX_FILE_3 : (cnt === 4 ? BOX_FILE_4 : (cnt === 5 ? BOX_FILE_5 : BOX_FILE_6))
   }
-  return { w: 365, h: 187 }
+  return BOX_TASK
 }
 
 // ---------- 布局引擎（往下：行/列树；往右：左根右列） ----------
@@ -789,41 +805,62 @@ let spatialDirty = true
 let panCache = null
 let lastDrawMs = 0
 const LARGE_GRAPH_LIMIT = 2000
+// 大图（节点数 > LARGE_GRAPH_LIMIT）走 LOD 简化绘制；节点阴影默认大图关闭，小图开启，可用功能开关 / features.shadows 显式覆盖
+const layoutLarge = ref(false)
+const shadowsOn = computed(() => (shadowOverride.value !== null ? shadowOverride.value : !layoutLarge.value))
 const flowActive = () => F.value.flowDots
 // 使用 dagre 进行组织架构式分层布局（TB 向下 / LR 向右），同层对齐、父节点居中于子节点之上
 let layoutAnim = null
 let animAnchor = null
 let viewAnim = null
+// 展开新节点的全局淡入进度（由 tick 统一推进，避免百万节点时每帧逐个写 alpha）
+let freshFade = 1
+// 每次布局过渡的淡入代次：只有属于当前代次的节点才跟随 freshFade，旧节点自动保持不透明，无需来回清除标记
+let freshAnimGen = 0
+const itemAlpha = (it) => ((it.fgen === freshAnimGen || (layout.freshAll && layout.freshGen === freshAnimGen && it !== layout.keepItem)) ? freshFade : (it.alpha === undefined ? 1 : it.alpha))
+// 锚点接管平移后，在用户主动操作视图（拖拽 / 滚轮 / 缩放 / 定位）前暂停 clampPan：
+// 否则布局过渡结束（layoutAnim 置空）后的下一帧会用新布局范围夹逼，把刚锚定的节点突然拉回视口内
+let anchorHoldPan = false
 const largestItem = () => { let m = null; layout.items.forEach((it) => { if (!m || it.w * it.h > m.w * m.h) m = it }); return m }
-const stopLayoutAnim = () => { if (layoutAnim) { cancelAnimationFrame(layoutAnim.raf); layoutAnim = null } }
+const stopLayoutAnim = () => { if (layoutAnim) { cancelAnimationFrame(layoutAnim.raf); layoutAnim = null }; freshFade = 1 }
 const cancelViewAnim = () => { if (viewAnim) { cancelAnimationFrame(viewAnim.raf); viewAnim = null } }
+// 按锚点节点重算平移量，使其在屏幕上的位置保持不变；需在 layout 已替换为新布局后调用
+const applyAnchorPan = () => {
+  if (!animAnchor || !canvasW) return false
+  const a = (layout.byId && layout.byId.get(animAnchor.id)) || layout.items.find((it) => it.id === animAnchor.id) || largestItem()
+  if (!a) return false
+  const z = effZ()
+  panX.value = animAnchor.sx - (a.x + a.w / 2) * z - (canvasW - layout.width * z) / 2
+  panY.value = animAnchor.sy - (a.y + a.h / 2) * z - TOP_PAD
+  anchorHoldPan = true
+  return true
+}
 
 const startLayoutAnim = (dur = 300) => {
   stopLayoutAnim()
   const t0 = performance.now()
   layoutAnim = { raf: 0 }
+  // 只有位置会变化的节点参与逐帧插值（computeLayout 时已收集到 layout.moving）：
+  // 百万节点整图展开时 33 万新节点直接在目标位置淡入，不逐帧遍历、也不在结束帧全量回写
+  const moving = layout.moving || EMPTY_CHILDREN
+  freshFade = 0
   const tick = (now) => {
     const k = Math.min(1, (now - t0) / dur)
     const e = 1 - Math.pow(1 - k, 3)
-    layout.items.forEach((it) => {
+    for (let i = 0; i < moving.length; i++) {
+      const it = moving[i]
       it.x = it.sx + (it.tx - it.sx) * e
       it.y = it.sy + (it.ty - it.sy) * e
-      if (it.fresh) it.alpha = Math.min(1, k * 1.5)
-    })
-    // 展开 / 收起时保持最大节点（项目根）在屏幕上的位置稳定，避免整棵树跳动
-    if (animAnchor && canvasW) {
-      const a = layout.items.find((it) => it.id === animAnchor.id) || largestItem()
-      if (a) {
-        const z = effZ()
-        panX.value = animAnchor.sx - (a.x + a.w / 2) * z - (canvasW - layout.width * z) / 2
-        panY.value = animAnchor.sy - (a.y + a.h / 2) * z - TOP_PAD
-      }
     }
+    freshFade = Math.max(0, Math.min(1, k * 1.5))
+    // 展开 / 收起时保持锚点节点在屏幕上的位置稳定，避免整棵树跳动
+    applyAnchorPan()
     requestDraw()
     if (k < 1) {
       layoutAnim.raf = requestAnimationFrame(tick)
     } else {
-      layout.items.forEach((it) => { it.x = it.tx; it.y = it.ty; it.alpha = 1 })
+      for (let i = 0; i < moving.length; i++) { const it = moving[i]; it.x = it.tx; it.y = it.ty }
+      freshFade = 1
       layoutAnim = null
       animAnchor = null
       requestDraw()
@@ -832,7 +869,10 @@ const startLayoutAnim = (dur = 300) => {
   layoutAnim.raf = requestAnimationFrame(tick)
 }
 
+const LT_POOL = []
+let ltPoolN = 0
 const layoutTrees = (trees, isLR, expandedFn) => {
+  ltPoolN = 0
   if (!trees || !trees.length) return { items: [], width: 0, height: 0 }
   const items = []
   const SIB_GAP = isLR ? 32 : 43   // 同级节点间距（交叉方向）
@@ -840,27 +880,48 @@ const layoutTrees = (trees, isLR, expandedFn) => {
   const TREE_GAP = isLR ? 55 : 82  // 多棵树之间的间距
 
   // 递归测量子树在交叉方向占用的总长度（往下：x 轴；往右：y 轴）
+  const NO_KIDS = EMPTY_CHILDREN
+  // 测量节点对象复用池：大图反复展开收起时避免每次分配 33 万个临时测量对象触发 GC 卡顿
   const measure = (n) => {
-    const { w, h } = nodeBox(n)
-    const kids = expandedFn(n) && n.children ? n.children : []
+    let o = LT_POOL[ltPoolN]
+    if (!o) { o = { node: null, w: 0, h: 0, kids: NO_KIDS, arr: null, kt: 0, sz: 1, main: 0, total: 0 }; LT_POOL[ltPoolN] = o }
+    ltPoolN++
+    const b = nodeBox(n)
+    const w = b.w, h = b.h
     const main = isLR ? h : w
-    if (!kids.length) return { node: n, w, h, kids: [], main, total: main }
-    const ms = kids.map(measure)
-    const sum = ms.reduce((acc, m) => acc + m.total, 0) + SIB_GAP * (kids.length - 1)
-    return { node: n, w, h, kids: ms, main, total: Math.max(main, sum) }
+    o.node = n; o.w = w; o.h = h; o.main = main
+    const exv = expandedMap[n.id]
+    const kids = (exv !== undefined ? exv : n.defaultExpanded) && n.children && n.children.length ? n.children : null
+    const kc = kids ? kids.length : 0
+    if (!kc) { o.kids = NO_KIDS; o.kt = 0; o.sz = 1; o.total = main; return o }
+    let ms = o.arr
+    if (!ms) { ms = o.arr = [] }
+    ms.length = kc
+    let sum = 0, sz = 1
+    for (let i = 0; i < kc; i++) {
+      const m = measure(kids[i])
+      ms[i] = m
+      sum += m.total; sz += m.sz
+    }
+    if (kc > 1) sum += SIB_GAP * (kc - 1)
+    o.kids = ms; o.kt = sum; o.sz = sz; o.total = main > sum ? main : sum
+    return o
   }
-  const measured = trees.map(measure)
+  const measured = new Array(trees.length)
+  for (let i = 0; i < trees.length; i++) measured[i] = measure(trees[i])
 
   // 各层级在推进方向的厚度与起始位置
   const rankThick = []
   const collect = (m, d) => {
-    rankThick[d] = Math.max(rankThick[d] || 0, isLR ? m.w : m.h)
-    m.kids.forEach((k) => collect(k, d + 1))
+    const t = isLR ? m.w : m.h
+    if (!(rankThick[d] >= t)) rankThick[d] = t
+    const kids = m.kids
+    for (let i = 0; i < kids.length; i++) collect(kids[i], d + 1)
   }
-  measured.forEach((m) => collect(m, 0))
+  for (let i = 0; i < measured.length; i++) collect(measured[i], 0)
   const rankPos = []
   let depthAcc = 0
-  rankThick.forEach((t, d) => { rankPos[d] = depthAcc; depthAcc += t + RANK_GAP })
+  for (let d = 0; d < rankThick.length; d++) { rankPos[d] = depthAcc; depthAcc += (rankThick[d] || 0) + RANK_GAP }
 
   // 放置：父节点居中于自身子节点块；子节点块连续，不会跑到其他父节点下
   let cursor = 0
@@ -868,27 +929,35 @@ const layoutTrees = (trees, isLR, expandedFn) => {
     const center = start + m.total / 2
     const x = isLR ? rankPos[d] + (rankThick[d] - m.w) / 2 : center - m.w / 2
     const y = isLR ? center - m.h / 2 : rankPos[d] + (rankThick[d] - m.h) / 2
-    const it = { id: String(m.node.id), node: m.node, x, y, w: m.w, h: m.h, depth: d, children: [], parentId: parentIt ? parentIt.id : null, parent: parentIt || null }
+    const kids = m.kids
+    const it = { id: typeof m.node.id === 'string' ? m.node.id : String(m.node.id), node: m.node, x, y, w: m.w, h: m.h, depth: d, children: kids.length ? [] : NO_KIDS, parentId: parentIt ? parentIt.id : null, parent: parentIt || null, st: m.total, kt: m.kt, sz: m.sz }
     if (parentIt) parentIt.children.push(it)
     items.push(it)
-    if (m.kids.length) {
-      const kidsTotal = m.kids.reduce((acc, k) => acc + k.total, 0) + SIB_GAP * (m.kids.length - 1)
-      let cur = center - kidsTotal / 2
-      m.kids.forEach((k) => { place(k, d + 1, cur, it); cur += k.total + SIB_GAP })
+    if (kids.length) {
+      let cur = center - m.kt / 2
+      for (let i = 0; i < kids.length; i++) {
+        const k = kids[i]
+        place(k, d + 1, cur, it)
+        cur += k.total + SIB_GAP
+      }
     }
   }
-  measured.forEach((m) => { place(m, 0, cursor, null); cursor += m.total + TREE_GAP })
+  for (let i = 0; i < measured.length; i++) { place(measured[i], 0, cursor, null); cursor += measured[i].total + TREE_GAP }
 
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
-  items.forEach((it) => {
-    minX = Math.min(minX, it.x); minY = Math.min(minY, it.y)
-    maxX = Math.max(maxX, it.x + it.w); maxY = Math.max(maxY, it.y + it.h)
-  })
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i]
+    if (it.x < minX) minX = it.x
+    if (it.y < minY) minY = it.y
+    const rx = it.x + it.w, by = it.y + it.h
+    if (rx > maxX) maxX = rx
+    if (by > maxY) maxY = by
+  }
   if (!isFinite(minX)) return { items: [], width: 0, height: 0 }
   const dx = PAD - minX
   const dy = PAD - minY
-  items.forEach((it) => { it.x += dx; it.y += dy })
-  return { items, width: maxX - minX + PAD * 2, height: maxY - minY + PAD * 2 }
+  for (let i = 0; i < items.length; i++) { const it = items[i]; it.x += dx; it.y += dy; it.tx = it.x; it.ty = it.y }
+  return { items, width: maxX - minX + PAD * 2, height: maxY - minY + PAD * 2, rankPos, rankThick, dx, dy }
 }
 const buildLayoutIndex = (items, isLR) => {
   // 各层级节点按交叉轴（往下= x，往右= y）递增排列（layoutTrees 放置顺序天然有序），用于二分查询可见区/命中
@@ -931,6 +1000,24 @@ const lowerBoundAxis = (arr, value, isLR) => {
 const collectVisibleItems = (cull, isLR, pad = 120) => {
   const idx = layout.index
   if (!idx) return []
+  // 布局过渡动画期间有节点在位移（大图展开父节点滑向中心）：索引按目标位置 tx/ty 排序，
+  // 与动画中当前坐标不一致，二分定位会漏掉/错选节点（父节点会被裁剪掉看不见），改为线性扫描当前坐标。
+  // 只有新节点原地淡入（moving 为空）时坐标与索引一致，继续走二分快路径，避免 33 万节点整图展开时每帧全量扫描
+  const hasMoving = layoutAnim && layout.moving && layout.moving.length > 0
+  // 位移节点很少（如整图展开只有根节点在滑动，其余新节点原地淡入）时仍走索引快路径，再把位移节点单独补进来
+  const sparseMoving = hasMoving && layout.items.length > LARGE_GRAPH_LIMIT && layout.moving.length * 20 < layout.items.length
+  if (hasMoving && !sparseMoving) {
+    const out = []
+    const items = layout.items
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i]
+      const al = itemAlpha(it)
+      if (al <= 0.01) continue
+      if (it.x + it.w < cull.x0 - pad || it.x > cull.x1 + pad || it.y + it.h < cull.y0 - pad || it.y > cull.y1 + pad) continue
+      out.push(it)
+    }
+    return out
+  }
   const out = []
   const a0 = (isLR ? cull.y0 : cull.x0) - pad
   const a1 = (isLR ? cull.y1 : cull.x1) + pad
@@ -945,6 +1032,15 @@ const collectVisibleItems = (cull, isLR, pad = 120) => {
       if (pos > a1) break
       const size = isLR ? it.h : it.w
       if (pos + size < a0) continue
+      if (it.x + it.w < cull.x0 - pad || it.x > cull.x1 + pad || it.y + it.h < cull.y0 - pad || it.y > cull.y1 + pad) continue
+      out.push(it)
+    }
+  }
+  if (sparseMoving) {
+    const mv = layout.moving
+    for (let i = 0; i < mv.length; i++) {
+      const it = mv[i]
+      if (itemAlpha(it) <= 0.01) continue
       if (it.x + it.w < cull.x0 - pad || it.x > cull.x1 + pad || it.y + it.h < cull.y0 - pad || it.y > cull.y1 + pad) continue
       out.push(it)
     }
@@ -980,16 +1076,30 @@ const drawExitItems = (ctx, p, z, tier, large) => {
   if (fade <= 0.01) return
   const ease = 1 - (1 - k) * (1 - k)
   const exItems = exitAnim.items
+  // 视口裁剪：大图根节点收起时退场节点可能有上万个，只绘制视口附近的（含余量）
+  const zz = viewState.z || z
+  const cx0 = -viewState.ox / zz - 260, cx1 = (canvasW - viewState.ox) / zz + 260
+  const cy0 = -viewState.oy / zz - 260, cy1 = (canvasH - viewState.oy) / zz + 260
   for (let i = 0; i < exItems.length; i++) {
     const ex = exItems[i]
     const it = ex.it
+    // 跟随存活父节点在新布局中的实时位置（新布局整体坐标相对旧布局有平移，锚点又会带动视图平移），
+    // 否则退场子节点会被画到错误的世界坐标，看起来像是朝别的父节点飞去
+    const tg = ex.target
+    const fx = tg ? tg.x - ex.ox : 0
+    const fy = tg ? tg.y - ex.oy : 0
+    const wx = it.x + fx + ex.dx * ease
+    const wy = it.y + fy + ex.dy * ease
+    if (wx + it.w < cx0 || wx > cx1 || wy + it.h < cy0 || wy > cy1) continue
     ctx.save()
     ctx.globalAlpha = fade
-    ctx.translate(ex.dx * ease, ex.dy * ease)
+    ctx.translate(fx + ex.dx * ease, fy + ex.dy * ease)
     if (!large) {
+      disableCardShadow = !shadowsOn.value
       drawCard(ctx, it, p, false)
+      disableCardShadow = false
     } else if (tier <= 0) {
-      disableCardShadow = true
+      disableCardShadow = !shadowsOn.value
       drawCard(ctx, it, p, false)
       disableCardShadow = false
     } else if (tier === 1) {
@@ -1005,16 +1115,401 @@ const drawExitItems = (ctx, p, z, tier, large) => {
     ctx.restore()
   }
 }
+// 上一套布局缓存：连续收起 / 展开同一节点（如大图根节点收起后再展开）时直接复用已算好的坐标与空间索引，避免重复跑 layoutTrees
+let layoutCache = null
+let layoutTreesRef = null
+let layoutExpSig = ''
+let layoutLastIsLR = false
+const expandedSig = () => {
+  let s = ''
+  for (const k in expandedMap) s += k + '=' + (expandedMap[k] ? '1' : '0') + ';'
+  return s
+}
+// 初始化本次布局的过渡状态（sx/sy/alpha/fresh），返回新增节点数。
+// 独立成小函数：热循环更容易被 V8 OSR 优化，避免百万节点首次展开时整段跑在解释器里卡顿
+const initTransitionItems = (items, canAnimate, singleOld, prev, moving, byId, gen) => {
+  let freshCount = 0
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i]
+    if (byId) byId.set(it.id, it)
+    const txx = it.tx !== undefined ? it.tx : it.x
+    const tyy = it.ty !== undefined ? it.ty : it.y
+    it.tx = txx; it.ty = tyy
+    const pv = canAnimate ? (singleOld ? (it.id === singleOld.id ? singleOld : null) : prev.get(it.id)) : null
+    if (pv) {
+      it.sx = pv.x; it.sy = pv.y; it.fresh = false; it.x = it.sx; it.y = it.sy
+      if (moving && (pv.x !== txx || pv.y !== tyy)) moving.push(it)
+    } else if (canAnimate) { it.sx = txx; it.sy = tyy; it.fgen = gen; freshCount++; it.x = txx; it.y = tyy }
+    else { it.sx = txx; it.sy = tyy; it.fresh = false; it.x = txx; it.y = tyy }
+  }
+  return freshCount
+}
+// 增量布局：只切换单个节点时，就地增删其子树并更新布局：
+// 1) 子树占位宽度不变：只动该子树，其他节点位置不变；
+// 2) 子树占位宽度变化（如二级任务展开 2 个目标节点）：沿祖先链更新占位并就地重排整棵树，不重建 33 万 item 对象/索引
+const tryIncrementalToggle = (tn, willOpen, oldItems, oldById, isLR) => {
+  if (!tn || !oldItems.length) return false
+  const X = oldById && oldById.get(String(tn.id))
+  if (!X || !X.parent) return false
+  let rankPos = layout.rankPos
+  let rankThick = layout.rankThick
+  if (!rankPos || !rankThick || !layout.index || !layout.index.depths) return false
+  const SIB = isLR ? 32 : 43
+  const RANK_GAP = isLR ? 105 : 84
+  const d0 = X.depth
+  const dxS = layout.dxShift || 0, dyS = layout.dyShift || 0
+  const node = X.node
+  const b = nodeBox(node)
+  const mainDim = isLR ? b.h : b.w
+  const oldSt = X.st
+  const oldX = X.x, oldY = X.y
+  let newTotal = 0, newKt = 0
+  let added = []
+  let removed = []
+  let topKids = []
+  let extPos = null, extThick = null
+  if (!willOpen) {
+    const sz = X.sz || 1
+    if (!X.children || !X.children.length) return false
+    if (sz - 1 > 200) return false
+    newKt = 0; newTotal = mainDim; topKids = []
+    const stack = []
+    for (let i = X.children.length - 1; i >= 0; i--) stack.push(X.children[i])
+    while (stack.length) {
+      const it = stack.pop()
+      removed.push(it)
+      const ks = it.children
+      if (ks) for (let i = ks.length - 1; i >= 0; i--) stack.push(ks[i])
+    }
+    if (removed.length !== sz - 1) return false
+  } else {
+    const kidsNodes = node.children || []
+    if (!kidsNodes.length) return false
+    let md = d0
+    let ok = true
+    const needThick = []
+    const measure = (n, d) => {
+      if (!ok) return null
+      if (d > md) md = d
+      const bb = nodeBox(n)
+      const th = isLR ? bb.w : bb.h
+      if (!(needThick[d] >= th)) needThick[d] = th
+      const cs = isExpanded(n) && n.children ? n.children : null
+      const kc = cs ? cs.length : 0
+      if (!kc) return { node: n, w: bb.w, h: bb.h, kids: null, kt: 0, sz: 1, total: isLR ? bb.h : bb.w }
+      const ms = new Array(kc)
+      let sum = 0, sz = 1
+      for (let i = 0; i < kc; i++) {
+        const m = measure(cs[i], d + 1)
+        if (!m) return null
+        ms[i] = m; sum += m.total; sz += m.sz
+        if (sz > 200) { ok = false; return null }
+      }
+      if (kc > 1) sum += SIB * (kc - 1)
+      const main = isLR ? bb.h : bb.w
+      return { node: n, w: bb.w, h: bb.h, kids: ms, kt: sum, sz: sz, total: main > sum ? main : sum }
+    }
+    const ms = []
+    let sum = 0, sz = 1
+    for (let i = 0; i < kidsNodes.length; i++) {
+      const m = measure(kidsNodes[i], d0 + 1)
+      if (!m || !ok) return false
+      ms.push(m); sum += m.total; sz += m.sz
+      if (sz > 200) return false
+    }
+    if (kidsNodes.length > 1) sum += SIB * (kidsNodes.length - 1)
+    newKt = sum
+    newTotal = mainDim > sum ? mainDim : sum
+    // 需要新增的更深层级：校验/扩展层级厚度与起点
+    if (md >= rankThick.length) {
+      extThick = rankThick.slice()
+      extPos = rankPos.slice()
+      for (let d = rankThick.length; d <= md; d++) {
+        const need = needThick[d] || 0
+        if (!need) return false
+        extThick[d] = need
+        extPos[d] = d === 0 ? 0 : extPos[d - 1] + extThick[d - 1] + RANK_GAP
+        if (extPos[d] == null) return false
+      }
+      rankThick = extThick; rankPos = extPos
+    } else {
+      for (let d = d0 + 1; d <= md; d++) {
+        const need = needThick[d] || 0
+        if (need > rankThick[d] + 0.01) return false
+      }
+    }
+    const buildAdded = (m, d, parentIt) => {
+      const it = { id: typeof m.node.id === 'string' ? m.node.id : String(m.node.id), node: m.node, x: 0, y: 0, tx: 0, ty: 0, sx: 0, sy: 0, w: m.w, h: m.h, depth: d, children: [], parentId: parentIt.id, parent: parentIt, st: m.total, kt: m.kt, sz: m.sz, fgen: freshAnimGen }
+      added.push(it)
+      if (m.kids) for (let i = 0; i < m.kids.length; i++) it.children.push(buildAdded(m.kids[i], d + 1, it))
+      return it
+    }
+    for (let i = 0; i < ms.length; i++) topKids.push(buildAdded(ms[i], d0 + 1, X))
+  }
+  // 仅支持单树布局：顶层根必须是 items[0]
+  const path = []
+  let top = X
+  while (top.parent) { path.unshift(top); top = top.parent }
+  if (top !== oldItems[0]) return false
+  let xIdx = 0, curNode = top
+  for (let k = 0; k < path.length; k++) {
+    const step = path[k]
+    const sib = curNode.children || []
+    let s = 0
+    for (let j = 0; j < sib.length; j++) { if (sib[j] === step) break; s += sib[j].sz || 1 }
+    xIdx = xIdx + 1 + s
+    curNode = step
+  }
+  const widthChanged = newTotal !== oldSt
+  const rootMain = isLR ? top.h : top.w
+  if (widthChanged && !(top.kt >= rootMain)) return false
+  // 宽度变化：先暂存祖先链的 kt / st 更新，校验根节点占位后再提交
+  let ancestorsUpdate = null
+  let newRootSt = top.st
+  if (widthChanged) {
+    ancestorsUpdate = []
+    let childOnPath = X
+    let curSt = newTotal
+    let A = X.parent
+    while (A) {
+      const kids = A.children || []
+      let kt = 0
+      for (let i = 0; i < kids.length; i++) { const c = kids[i]; kt += (c === childOnPath ? curSt : c.st) }
+      if (kids.length > 1) kt += SIB * (kids.length - 1)
+      const main = isLR ? A.h : A.w
+      const st = main > kt ? main : kt
+      const changedSt = st !== A.st
+      ancestorsUpdate.push({ it: A, kt: kt, st: st })
+      newRootSt = st
+      childOnPath = A; curSt = st
+      if (!changedSt) break
+      A = A.parent
+    }
+    if (ancestorsUpdate.length && top !== ancestorsUpdate[ancestorsUpdate.length - 1].it) newRootSt = top.st
+    if (newRootSt !== top.st) {
+      const newRootKt = top.kt + (newRootSt - top.st)
+      if (!(newRootKt >= rootMain)) return false
+    }
+  }
+
+  const idx = layout.index
+  const depths = idx.depths
+  // ---- 提交变更 ----
+  if (!willOpen) oldItems.splice(xIdx + 1, removed.length)
+  else oldItems.splice(xIdx + 1, 0, ...added)
+  X.children = topKids
+  const oldXSz = X.sz || 1
+  const newXSz = willOpen ? 1 + added.length : 1
+  X.sz = newXSz
+  if (newXSz !== oldXSz) {
+    // 祖先的子树节点数同步增减（多级展开/收起后，上层节点收起时按 sz 计算要移除的后代数）
+    const dSz = newXSz - oldXSz
+    let P = X.parent
+    while (P) { P.sz = (P.sz || 1) + dSz; P = P.parent }
+  }
+  X.st = newTotal
+  X.kt = newKt
+  if (ancestorsUpdate) {
+    for (let i = 0; i < ancestorsUpdate.length; i++) { const u = ancestorsUpdate[i]; u.it.kt = u.kt; u.it.st = u.st }
+  }
+  const byId = layout.byId
+  if (byId) {
+    if (!willOpen) for (let i = 0; i < removed.length; i++) byId.delete(removed[i].id)
+    else for (let i = 0; i < added.length; i++) byId.set(added[i].id, added[i])
+  }
+  const rmIdx = (it) => {
+    const arr = depths[it.depth]
+    if (!arr) return
+    const axis = layoutAxisPos(it, isLR)
+    let i = lowerBoundAxis(arr, axis, isLR)
+    while (i > 0 && layoutAxisPos(arr[i - 1], isLR) === axis) i--
+    for (; i < arr.length && layoutAxisPos(arr[i], isLR) === axis; i++) if (arr[i] === it) { arr.splice(i, 1); break }
+  }
+  const addIdx = (it) => {
+    let arr = depths[it.depth]
+    if (!arr) arr = depths[it.depth] = []
+    const axis = layoutAxisPos(it, isLR)
+    const i = lowerBoundAxis(arr, axis, isLR)
+    arr.splice(i, 0, it)
+  }
+  if (removed.length) for (let i = 0; i < removed.length; i++) rmIdx(removed[i])
+
+  const moving = []
+  if (widthChanged) {
+    // 就地重排整棵树（不新建 item / measure 对象）；若位移节点过多（几乎全图都会挪），直接落位不逐个做滑动动画
+    let snap = false
+    const moved = []
+    const MOVE_LIMIT = 1500
+    const reposition = (it, d, start) => {
+      const ox = it.x, oy = it.y
+      const c = start + it.st / 2
+      const x = (isLR ? rankPos[d] + (rankThick[d] - it.w) / 2 : c - it.w / 2) + dxS
+      const y = (isLR ? c - it.h / 2 : rankPos[d] + (rankThick[d] - it.h) / 2) + dyS
+      it.x = x; it.y = y; it.tx = x; it.ty = y
+      if (!snap && it.fgen !== freshAnimGen && (ox !== x || oy !== y)) {
+        moved.push([it, ox, oy])
+        if (moved.length > MOVE_LIMIT) { snap = true; moved.length = 0 }
+      }
+      const kids = it.children
+      if (kids && kids.length) {
+        let cur = c - (it.kt || 0) / 2
+        for (let i = 0; i < kids.length; i++) { const k = kids[i]; reposition(k, d + 1, cur); cur += k.st + SIB }
+      }
+    }
+    reposition(top, 0, 0)
+    if (!snap) {
+      for (let i = 0; i < moved.length; i++) { const m = moved[i]; const it = m[0]; it.sx = m[1]; it.sy = m[2]; it.x = m[1]; it.y = m[2]; moving.push(it) }
+    }
+  } else if (willOpen) {
+    // 位置不变：只放置新增子树（父节点世界坐标已含整体偏移）
+    const center = isLR ? (X.y + X.h / 2) : (X.x + X.w / 2)
+    const placeNew = (it, d, start) => {
+      const c = start + it.st / 2
+      const x = isLR ? rankPos[d] + (rankThick[d] - it.w) / 2 + dxS : c - it.w / 2
+      const y = isLR ? c - it.h / 2 : rankPos[d] + (rankThick[d] - it.h) / 2 + dyS
+      it.x = x; it.y = y; it.tx = x; it.ty = y
+      const kids = it.children
+      if (kids && kids.length) {
+        let cur = c - (it.kt || 0) / 2
+        for (let i = 0; i < kids.length; i++) { const k = kids[i]; placeNew(k, d + 1, cur); cur += k.st + SIB }
+      }
+    }
+    let curStart = center - newKt / 2
+    for (let i = 0; i < topKids.length; i++) { placeNew(topKids[i], d0 + 1, curStart); curStart += topKids[i].st + SIB }
+  }
+  if (added.length) for (let i = 0; i < added.length; i++) addIdx(added[i])
+
+  // 统一维护层级厚度与布局宽高：展开新增了更深层则补齐 rankPos/rankThick；收起后某些层已无节点则厚度归零并裁掉尾部空层
+  let ranksChanged = !!extThick
+  if (removed.length) {
+    for (let d = 0; d < rankThick.length; d++) {
+      if (!depths[d] || !depths[d].length) { if (rankThick[d]) { rankThick[d] = 0; ranksChanged = true } }
+    }
+  }
+  let lastD = rankThick.length - 1
+  while (lastD > 0 && !(rankThick[lastD] > 0.01)) lastD--
+  if (lastD + 1 !== rankThick.length) {
+    rankThick.length = lastD + 1
+    rankPos.length = lastD + 1
+    depths.length = Math.min(depths.length, lastD + 1)
+    ranksChanged = true
+  }
+  const rootStChanged = newRootSt !== top.st && widthChanged
+  if (widthChanged || ranksChanged || rootStChanged) {
+    // 单树：占位轴 = 根 st + 2*PAD，层级轴 = 各层厚度和 + 间距 + 2*PAD
+    if (isLR) {
+      layout.width = rankPos[lastD] + rankThick[lastD] + PAD * 2
+      layout.height = top.st + PAD * 2
+    } else {
+      layout.height = rankPos[lastD] + rankThick[lastD] + PAD * 2
+      layout.width = top.st + PAD * 2
+    }
+    layout.rankPos = rankPos
+    layout.rankThick = rankThick
+  }
+
+  // 更新高扇出父节点元数据
+  if (idx.fanParents) {
+    const fp = idx.fanParents
+    const recomputeMeta = (it) => {
+      let minAxis = Infinity, maxAxis = -Infinity, minChildX = Infinity
+      const kids = it.children || []
+      for (let i = 0; i < kids.length; i++) {
+        const c = kids[i]
+        const ax = isLR ? bodyCenterY(c) : (c.x + c.w / 2)
+        if (ax < minAxis) minAxis = ax
+        if (ax > maxAxis) maxAxis = ax
+        if (c.x < minChildX) minChildX = c.x
+      }
+      return { it: it, minAxis: minAxis, maxAxis: maxAxis, minChildX: minChildX }
+    }
+    if (widthChanged) {
+      // 全局重排后所有扇出父节点的子节点坐标都变了，逐个重算（通常只有根节点一个）
+      for (let i = 0; i < fp.length; i++) fp[i] = recomputeMeta(fp[i].it)
+    }
+    let pos = -1
+    for (let i = 0; i < fp.length; i++) if (fp[i].it === X) { pos = i; break }
+    if (X.children.length > 48) {
+      const meta = recomputeMeta(X)
+      if (pos >= 0) fp[pos] = meta
+      else fp.push(meta)
+    } else if (pos >= 0) fp.splice(pos, 1)
+  }
+
+  // 新增节点从父节点当前位置滑出（进入淡入代次）；宽度变化导致大面积位移时已有节点直接落位
+  for (let i = 0; i < added.length; i++) {
+    const it = added[i]
+    const p = it.parent
+    if (!p) continue
+    if (isLR) { it.sx = p.x + p.w - 6; it.sy = p.y + (p.h - it.h) / 2 }
+    else { it.sx = p.x + (p.w - it.w) / 2; it.sy = p.y + p.h - 10 }
+    it.x = it.sx; it.y = it.sy
+    if (it.sx !== it.tx || it.sy !== it.ty) moving.push(it)
+  }
+  if (removed.length) {
+    const exs = []
+    for (let i = 0; i < removed.length; i++) {
+      const it = removed[i]
+      exs.push({ it: it, target: X, ox: oldX, oy: oldY, dx: (X.x + X.w / 2 - (it.x + it.w / 2)) * 0.28, dy: (bodyCenterY(X) - bodyCenterY(it)) * 0.28 })
+    }
+    startExitAnim(exs)
+  } else {
+    cancelExitAnim()
+  }
+  layout.moving = moving
+  layout.freshAdded = added.length
+  layout.freshAll = false
+  layout.keepItem = null
+  layout.freshGen = freshAnimGen
+  return true
+}
+// 大图首屏：id→item 索引分片到多个任务里建，不阻塞首帧
+const buildByIdChunks = (target, items) => {
+  // 分片建立 id 索引；完成后补建空间索引（首屏布局跳过同步建索引，避免单帧耗时过长）
+  const map = new Map()
+  let i = 0
+  const step = () => {
+    if (layout !== target) return
+    const end = Math.min(items.length, i + 15000)
+    for (; i < end; i++) map.set(items[i].id, items[i])
+    if (i < items.length) setTimeout(step, 0)
+    else { target.byId = map; if (!target.index) target.index = buildLayoutIndex(items, direction.value === 'right') }
+  }
+  setTimeout(step, 0)
+}
 const computeLayout = (opts = {}) => {
   const animate = opts.animate !== false
   const isLR = direction.value === 'right'
   const trees = treeSet.value
-  const prev = new Map()
-  const prevItems = new Map()
-  layout.items.forEach((it) => { prev.set(it.id, { x: it.x, y: it.y }); prevItems.set(it.id, it) })
+  // 大图判定对同一视图/数据保持“粘性”：1M 大图即使收起成 1 个节点，也不回落到小图（阴影默认状态不随收起/展开翻转）；
+  // 仅当树/视图/数据变化时才重新判定
+  if (trees !== layoutTreesRef) layoutLarge.value = false
+  const expSig = expandedSig()
+  // 旧节点：直接复用旧 item 对象（含旧的 x/y），不额外复制对象
+  const oldItems = layout.items
+  const oldById = layout.byId || null
+  // expandOnly：渲染层只改展开/收起状态就重建布局；若同一帧又改了其他状态（watch 回调），重排的是非展开状态，跳过缓存
+  const expandOnly = !!opts.expandOnly
+  const cached = expandOnly && layoutCache && layoutCache.trees === trees && layoutCache.sig === expSig && layoutCache.isLR === isLR ? layoutCache : null
+  const wasAnimating = !!layoutAnim
+  const oldSnap = expandOnly && oldItems.length && layoutTreesRef === trees && layoutLastIsLR === isLR ? { trees: layoutTreesRef, sig: layoutExpSig, isLR: layoutLastIsLR, items: oldItems, width: layout.width, height: layout.height, index: layout.index, byId: layout.byId || null, rankPos: layout.rankPos || null, rankThick: layout.rankThick || null, dxShift: layout.dxShift || 0, dyShift: layout.dyShift || 0, settled: !wasAnimating } : null
   stopLayoutAnim()
+  // 上一次布局动画被打断（如快速连续切换节点）：先把位移节点落到目标位置、清掉淡入标记，后续增量/全量布局都在稳定状态上操作
+  if (wasAnimating) {
+    const mv = layout.moving
+    if (mv) for (let i = 0; i < mv.length; i++) { const it = mv[i]; it.x = it.tx; it.y = it.ty }
+    layout.moving = []
+  }
+  freshAnimGen++
+  // 当前布局进缓存（供下次反向操作命中），如果当前（旧）状态没有快照则清空
+  if (oldSnap) layoutCache = oldSnap
+  else layoutCache = null
+  layoutTreesRef = trees
+  layoutExpSig = expSig
+  layoutLastIsLR = isLR
   if (!trees.length) {
     layout = { items: [], width: 0, height: 0 }
+    layoutLarge.value = false
     layoutVersion += 1
     spatialDirty = true
     panCache = null
@@ -1022,10 +1517,24 @@ const computeLayout = (opts = {}) => {
     if (flowRaf) stopFlow()
     return
   }
-  const res = layoutTrees(trees, isLR, isExpanded)
+  // 增量布局快路径：大图下只切换单个节点且子树占位不变时，原地增删节点，不重排 33 万节点
+  if (!cached && animate && expandOnly && opts.toggleNode && oldItems.length > LARGE_GRAPH_LIMIT && oldById && layout.index && layout.rankPos && layout.rankThick) {
+    if (tryIncrementalToggle(opts.toggleNode, !!opts.willOpen, oldItems, oldById, isLR)) {
+      layoutCache = null
+      layoutVersion += 1
+      spatialDirty = true
+      panCache = null
+      applyAnchorPan()
+      if (layout.moving && layout.moving.length || (opts.willOpen && layout.freshAdded > 0)) startLayoutAnim()
+      else { if (opts.willOpen && layout.freshAdded > 0) freshFade = 1; requestDraw() }
+      return
+    }
+  }
+  const res = cached || layoutTrees(trees, isLR, isExpanded)
   const items = res.items
   if (!items.length) {
     layout = { items: [], width: 0, height: 0 }
+    layoutLarge.value = false
     layoutVersion += 1
     spatialDirty = true
     panCache = null
@@ -1034,68 +1543,147 @@ const computeLayout = (opts = {}) => {
     return
   }
 
-  // 过渡动画：已有节点从当前位置滑动到新位置；新出现的子节点从父节点下方（往右为右侧）滑出并淡入
-  // 过渡动画：小图始终启用；大图仅在新增节点较少（局部展开/收起）时启用，
-  // 避免根节点一次展开十几万节点全部叠在父节点位置导致裁剪与绘制爆炸
-  let freshCount = 0
-  if (prev.size > 0) {
-    for (let i = 0; i < items.length; i++) if (!prev.has(items[i].id)) freshCount++
+  // 过渡动画：已有节点从当前位置滑动到新位置；新出现的子节点淡入（数量较少时从父节点当前位置滑出）
+  // 大图（根节点下很多子节点）同样启用过渡，但新增节点过多时不再从父节点堆叠滑出
+  // （几万个节点叠在父节点位置会导致裁剪 / 绘制爆炸），改为在原位淡入
+  const canAnimate = animate && oldItems.length > 0
+  // 首屏大图（animate:false 首次布局）：跳过逐节点初始化，id 索引改为空闲分片建立，避免 100 万节点加载时一帧卡 1 秒
+  const skipInit = !animate && !oldItems.length && items.length > 20000
+  // 旧布局的 id→item 索引在上次布局时（数据还是热的时候）建好并保存在 layout.byId，直接复用，
+  // 不再每次收起/展开都遍历 33 万旧节点重新建 Map（大图闲置后首次遍历冷对象会卡几百毫秒）
+  let prev = oldById
+  if (!prev) {
+    prev = new Map()
+    if (oldItems.length > items.length * 4 && items.length === 1 && oldItems[0].id === items[0].id) {
+      prev.set(items[0].id, oldItems[0])
+    } else {
+      for (let i = 0; i < oldItems.length; i++) prev.set(oldItems[i].id, oldItems[i])
+    }
   }
-  const canAnimate = animate && prev.size > 0 && (items.length <= LARGE_GRAPH_LIMIT || freshCount <= 120)
-  items.forEach((it) => {
-    it.tx = it.x; it.ty = it.y
-    if (!canAnimate) { it.sx = it.tx; it.sy = it.ty; it.alpha = 1; it.fresh = false; return }
-    const pv = prev.get(it.id)
-    if (pv) { it.sx = pv.x; it.sy = pv.y; it.alpha = 1; it.fresh = false }
-    else { it.sx = it.tx; it.sy = it.ty; it.alpha = 0; it.fresh = true }
-  })
-  if (canAnimate) {
+  const newById = cached && cached.byId ? cached.byId : skipInit ? null : new Map()
+  // 旧布局只有 1 个节点（如收起后展开根节点）：直接比较 id，避免对 33 万新节点逐个做 Map 查找
+  const singleOld = prev.size === 1 ? (oldItems.length === 1 ? oldItems[0] : prev.values().next().value) : null
+  let fastPrepped = false
+  let freshCount = 0
+  const moving = []
+  if (cached && cached.byId && cached.settled && canAnimate && oldItems.length === 1 && items.length > LARGE_GRAPH_LIMIT && items[0].id === oldItems[0].id) {
+    // 缓存快路径：快照里 33 万个新节点已在最终位置（x === tx，动画结束后保证），不再逐个写 fresh/sx/sy/x/y，
+    // 改用布局级 freshAll（除根节点外全部按淡入画），只把仍存在的根节点改回从旧位置滑过去
+    const it0 = items[0]
+    const o0 = oldItems[0]
+    it0.sx = o0.x; it0.sy = o0.y; it0.fresh = false; it0.x = o0.x; it0.y = o0.y
+    if (o0.x !== it0.tx || o0.y !== it0.ty) moving.push(it0)
+    freshCount = items.length - 1
+    fastPrepped = true
+  }
+  if (!fastPrepped && !skipInit) freshCount = initTransitionItems(items, canAnimate, singleOld, prev, moving, newById, freshAnimGen)
+  const slideFresh = canAnimate && freshCount <= 120
+  if (slideFresh) {
     const itemMap = new Map(items.map((it) => [it.id, it]))
     items.forEach((it) => {
-      if (!it.fresh) return
+      if (it.fgen !== freshAnimGen) return
       const p = it.parentId ? itemMap.get(it.parentId) : null
       if (!p) return
-      if (isLR) { it.sx = p.tx + p.w - 6; it.sy = p.ty + (p.h - it.h) / 2 }
-      else { it.sx = p.tx + (p.w - it.w) / 2; it.sy = p.ty + p.h - 10 }
+      // 新节点从父节点“当前所在位置”（sx/sy，即旧布局坐标）滑出，而不是父节点的目标位置 tx/ty：
+      // 否则父节点自身在布局里发生位移时（新布局整体重排 + 锚点平移），新子树会从看起来像另一个节点的位置冒出来
+      if (isLR) { it.sx = p.sx + p.w - 6; it.sy = p.sy + (p.h - it.h) / 2 }
+      else { it.sx = p.sx + (p.w - it.w) / 2; it.sy = p.sy + p.h - 10 }
+      it.x = it.sx; it.y = it.sy
+      if (it.sx !== it.tx || it.sy !== it.ty) moving.push(it)
     })
   }
-  items.forEach((it) => { it.x = it.sx; it.y = it.sy })
-  layout = { items, width: res.width, height: res.height }
-  layout.index = buildLayoutIndex(items, isLR)
+  layout = { items, width: res.width, height: res.height, moving, byId: newById, rankPos: res.rankPos || null, rankThick: res.rankThick || null, dxShift: res.dxShift !== undefined ? res.dxShift : (res.dx || 0), dyShift: res.dyShift !== undefined ? res.dyShift : (res.dy || 0), freshAll: fastPrepped, keepItem: fastPrepped ? items[0] : null, freshGen: freshAnimGen }
+  if (items.length > LARGE_GRAPH_LIMIT) layoutLarge.value = true
+  layout.index = skipInit ? null : cached ? cached.index : buildLayoutIndex(items, isLR)
+  if (skipInit) buildByIdChunks(layout, items)
   layoutVersion += 1
   spatialDirty = true
   panCache = null
-  // 收起过渡：被移除的节点淡出并略微向父节点收拢；一次移除超过 200 个（如根节点整体收起）时跳过
-  if (animate && prevItems.size > 0) {
-    const newIds = new Set(items.map((it) => it.id))
-    const removed = []
-    let over = false
-    for (const [id, oldIt] of prevItems) {
-      if (!newIds.has(id)) {
-        removed.push(oldIt)
-        if (removed.length > 200) { over = true; break }
+  // 收起过渡：被移除的节点淡出并略微向父节点收拢（大图根节点整体收起同样生效）
+  if (animate && oldItems.length > 0) {
+    let hasNew = null
+    let aliveAnc = null
+    let removed = []
+    if (oldSnap && oldSnap.index && oldSnap.index.depths && oldItems.length > 4000) {
+      // 大图（百万节点）：只从旧索引的视口区间里取候选，O(可见数 + log n)，不遍历 33 万旧/新节点；
+      // 是否退场直接看祖先节点当前是否仍展开
+      const oidx = oldSnap.index
+      const isLRd = oidx.isLR
+      const vz = viewState.z || effZ()
+      const mx = 240 / vz
+      const wx0 = -viewState.ox / vz - mx, wx1 = (canvasW - viewState.ox) / vz + mx
+      const wy0 = -viewState.oy / vz - mx, wy1 = (canvasH - viewState.oy) / vz + mx
+      const a0 = isLRd ? wy0 : wx0, a1 = isLRd ? wy1 : wx1
+      const depths = oidx.depths
+      for (let d = 0; d < depths.length; d++) {
+        const arr = depths[d]
+        if (!arr || !arr.length) continue
+        let i = lowerBoundAxis(arr, a0, isLRd)
+        if (i > 0) i -= 1
+        for (; i < arr.length; i++) {
+          const it = arr[i]
+          if (layoutAxisPos(it, isLRd) > a1) break
+          if (it.x + it.w < wx0 || it.x > wx1 || it.y + it.h < wy0 || it.y > wy1) continue
+          let p = it.parent, alive = true
+          while (p) { if (!isExpanded(p.node)) { alive = false; break } p = p.parent }
+          if (!alive) removed.push(it)
+        }
+      }
+      aliveAnc = (p) => { let q = p.parent; while (q) { if (!isExpanded(q.node)) return false; q = q.parent } return true }
+    } else {
+      // 新布局 id 成员判断：旧布局极小（如整图收起后展开根节点）时不遍历新建 Set，避免为 33 万新节点建集合
+      if (prev.size <= 2 && items.length > 1000) {
+        const want = new Set()
+        prev.forEach((_, id) => want.add(id))
+        const found = new Set()
+        for (let i = 0; i < items.length; i++) { const id = items[i].id; if (want.has(id)) { found.add(id); if (found.size === want.size) break } }
+        hasNew = (id) => found.has(id)
+      } else {
+        const s = new Set()
+        for (let i = 0; i < items.length; i++) s.add(items[i].id)
+        hasNew = (id) => s.has(id)
+      }
+      // 大图退场节点只保留旧布局视口附近（含余量）的参与动画，其余直接消失（视野外不可见）
+      let ax0 = -Infinity, ax1 = Infinity, ay0 = -Infinity, ay1 = Infinity
+      if (oldItems.length > 4000) {
+        const vz = viewState.z || effZ()
+        const mx = 240 / vz
+        ax0 = -viewState.ox / vz - mx; ax1 = (canvasW - viewState.ox) / vz + mx
+        ay0 = -viewState.oy / vz - mx; ay1 = (canvasH - viewState.oy) / vz + mx
+      }
+      for (let oi = 0; oi < oldItems.length; oi++) {
+        const it = oldItems[oi]
+        if (hasNew(it.id)) continue
+        if (it.x + it.w < ax0 || it.x > ax1 || it.y + it.h < ay0 || it.y > ay1) continue
+        removed.push(it)
       }
     }
-    if (removed.length && !over) {
+    if (removed.length) {
       const targetMap = new Map()
       const need = new Set()
+      const findParent = (it) => {
+        let p = it.parent || null
+        if (aliveAnc) { while (p && !aliveAnc(p)) p = p.parent || null }
+        else { while (p && !hasNew(p.id)) p = p.parent || null }
+        return p
+      }
       removed.forEach((it) => {
-        let p = it.parentId != null ? prevItems.get(it.parentId) : null
-        while (p && !newIds.has(p.id) && p.parentId != null) p = prevItems.get(p.parentId)
-        if (p && newIds.has(p.id)) need.add(p.id)
+        const p = findParent(it)
+        if (p) need.add(p.id)
       })
       if (need.size) items.forEach((it) => { if (need.has(it.id)) targetMap.set(it.id, it) })
       const exs = []
       removed.forEach((it) => {
-        let p = it.parentId != null ? prevItems.get(it.parentId) : null
-        while (p && !newIds.has(p.id) && p.parentId != null) p = prevItems.get(p.parentId)
-        const target = p && newIds.has(p.id) ? (targetMap.get(p.id) || null) : null
-        let dx = 0, dy = 0
-        if (target) {
-          dx = (target.x + target.w / 2 - (it.x + it.w / 2)) * 0.28
-          dy = (bodyCenterY(target) - bodyCenterY(it)) * 0.28
+        const p = findParent(it)
+        const target = p ? (targetMap.get(p.id) || null) : null
+        // 收拢方向按“旧父节点旧位置 → 退场节点旧位置”计算；绘制时再叠加父节点在新布局中的位移（target.x - p.x）
+        let dx = 0, dy = 0, ox = it.x, oy = it.y
+        if (target && p) {
+          ox = p.x; oy = p.y
+          dx = (p.x + p.w / 2 - (it.x + it.w / 2)) * 0.28
+          dy = (bodyCenterY(p) - bodyCenterY(it)) * 0.28
         }
-        exs.push({ it: it, dx: dx, dy: dy })
+        exs.push({ it: it, target: target, ox: ox, oy: oy, dx: dx, dy: dy })
       })
       startExitAnim(exs)
     } else {
@@ -1106,19 +1694,13 @@ const computeLayout = (opts = {}) => {
   }
   if (flowRaf && !flowActive()) stopFlow()
   else if (!flowRaf && flowActive() && canvasEl.value) startFlow()
+  // 布局已替换：立即按锚点同步平移，避免本帧内已排队的绘制用旧 pan + 新布局画出一帧错位画面（闪到居中）
+  applyAnchorPan()
   if (canAnimate) {
     startLayoutAnim()
   } else {
-    // 无动画（如大图根节点展开/收起）：同步应用锚点，保持最大节点（根节点）屏幕位置不变，
+    // 无动画（如大图根节点展开/收起）：同步应用锚点，保持锚点节点（根节点）屏幕位置不变，
     // 避免往右布局展开后视图从根节点跳到顶部子节点
-    if (animAnchor && canvasW) {
-      const a = items.find((it) => it.id === animAnchor.id) || largestItem()
-      if (a) {
-        const z = effZ()
-        panX.value = animAnchor.sx - (a.x + a.w / 2) * z - (canvasW - layout.width * z) / 2
-        panY.value = animAnchor.sy - (a.y + a.h / 2) * z - TOP_PAD
-      }
-    }
     animAnchor = null
     requestDraw()
   }
@@ -1178,7 +1760,9 @@ const requestDraw = () => { if (raf) return; raf = requestAnimationFrame(() => {
 const TOP_PAD = 24
 // 限制平移：缩放很小/拖拽时图谱不能被移出视口（优先保证整张图可见，其次至少保留约 35% 视口区域）
 const clampPan = () => {
-  if (skipClampPan) return
+  // 布局过渡动画期间由锚点接管平移，不能再用新布局的范围夹逼，否则会与锚点互相抵消（收起根节点时整棵树被推回视口内）
+  // 过渡结束后（anchorHoldPan）同样保持锚点位置，直到用户主动操作视图
+  if (skipClampPan || layoutAnim || anchorHoldPan) return
   if (!layout.width || !layout.height || !canvasW || !canvasH) return
   const z = effZ()
   const W = layout.width * z
@@ -1205,6 +1789,7 @@ const applyView = () => {
 // 视图平移 / 缩放过渡
 const setView = (z, px, py, animate = true) => {
   cancelViewAnim()
+  anchorHoldPan = false
   const from = { z: zoom.value, x: panX.value, y: panY.value }
   const to = { z, x: px, y: py }
   const moved = Math.abs(from.x - to.x) > 0.5 || Math.abs(from.y - to.y) > 0.5 || Math.abs(from.z - to.z) > 0.002
@@ -1265,8 +1850,20 @@ const zoomTo = (nz) => {
 const zoomIn = () => zoomTo(zoom.value * 1.15)
 const zoomOut = () => zoomTo(zoom.value / 1.15)
 const fitCanvas = () => fitView(true, true)
-const captureAnchor = () => {
-  const m = largestItem()
+const captureAnchor = (preferId) => {
+  // 优先锚定本次展开/收起的节点（父节点），使其在布局重排后仍停留在屏幕原位置；找不到时回退到最大节点
+  let m = null
+  if (preferId != null) {
+    const pid = String(preferId)
+    // 优先用常驻 id 索引 O(1) 取锚点，避免百万节点时线性扫描冷数组卡几百毫秒
+    if (layout.byId) m = layout.byId.get(pid) || null
+    if (!m) {
+      for (let i = 0; i < layout.items.length; i++) {
+        if (layout.items[i].id === pid) { m = layout.items[i]; break }
+      }
+    }
+  }
+  if (!m) m = largestItem()
   if (!m || !canvasW) return null
   const z = effZ()
   const ox = (canvasW - layout.width * z) / 2 + panX.value
@@ -1319,12 +1916,28 @@ const notchW = () => 121
 const stepH = () => 27
 const bodyCenterY = (it) => { const t = topOver(it); return it.y + t + (it.h - t) / 2 }
 
+// 展开圆点宽度按数字实际文本宽度计算（避免 166667 这类大数字超出圆点）；结果缓存
+const TOGGLE_W_CACHE = new Map()
+const toggleLabelW = (label) => {
+  let w = TOGGLE_W_CACHE.get(label)
+  if (w === undefined) {
+    let tw = 0
+    try {
+      const mc = getM()
+      mc.font = '700 15px ' + FONT
+      tw = mc.measureText(label).width
+    } catch (e) { tw = label.length * 9 }
+    w = label.length > 1 ? Math.max(30, Math.ceil(tw + 20)) : 30
+    TOGGLE_W_CACHE.set(label, w)
+  }
+  return w
+}
 const togglePos = (it) => {
   const n = it.node
   const cnt = n.children ? n.children.length : 0
   if (!cnt) return null
   const label = String(cnt)
-  const w = label.length > 1 ? 39 : 30
+  const w = toggleLabelW(label)
   if (direction.value === 'right') return { x: it.x + it.w + 24, y: bodyCenterY(it), w, h: 27, label }
   return { x: it.x + it.w / 2, y: it.y + it.h + 24, w, h: 27, label }
 }
@@ -1343,7 +1956,7 @@ const drawToggle = (ctx, it, p) => {
     ctx.stroke()
     ctx.restore()
   }
-  if (!fastDraw) {
+  if (!fastDraw && shadowsOn.value) {
     ctx.save()
     ctx.shadowColor = 'rgba(16, 24, 40, .18)'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 2
     roundRect(ctx, cx - w / 2, cy - h / 2, w, h, 14)
@@ -1537,7 +2150,7 @@ const drawEdges = (ctx, p, items = layout.items, cull = null, opt = {}) => {
         for (let i = 0; i < kids.length; i++) { if (inView(kids[i])) { anyKid = true; break } }
         if (!anyKid) return
       }
-      const alpha = it.alpha ?? 1
+      const alpha = itemAlpha(it)
       ctx.globalAlpha = alpha
       const edges = []
       if (isLR) {
@@ -1614,7 +2227,7 @@ const drawEdges = (ctx, p, items = layout.items, cull = null, opt = {}) => {
     const meta = fan[fi]
     const it = meta.it
     const kids = it.children
-    const alpha = it.alpha ?? 1
+    const alpha = itemAlpha(it)
     if (alpha < 0.05) continue
     ctx.globalAlpha = alpha
     if (isLR) {
@@ -1763,7 +2376,7 @@ const drawEdges = (ctx, p, items = layout.items, cull = null, opt = {}) => {
   const drawOne = (it, k) => {
     const pts = edgePtsOf(it, k)
     if (!pts) return
-    strokeEdgeScreen(ctx, pts, overview ? 1 : roundR, it.alpha ?? 1, p, flowOn && !overview, nextSeed(), flowLimited)
+    strokeEdgeScreen(ctx, pts, overview ? 1 : roundR, itemAlpha(it), p, flowOn && !overview, nextSeed(), flowLimited)
   }
   if (!overview) {
     const parentSet = new Set()
@@ -1772,7 +2385,7 @@ const drawEdges = (ctx, p, items = layout.items, cull = null, opt = {}) => {
       const kids = it.children
       if (!kids || !kids.length || kids.length > 48) continue
       parentSet.add(it)
-      ctx.globalAlpha = it.alpha ?? 1
+      ctx.globalAlpha = itemAlpha(it)
       for (let k = 0; k < kids.length; k++) drawOne(it, kids[k])
       ctx.globalAlpha = 1
     }
@@ -1782,7 +2395,7 @@ const drawEdges = (ctx, p, items = layout.items, cull = null, opt = {}) => {
       if (!p || parentSet.has(p)) continue
       const kids = p.children
       if (kids && kids.length > 48) continue
-      ctx.globalAlpha = p.alpha ?? 1
+      ctx.globalAlpha = itemAlpha(p)
       drawOne(p, it)
       ctx.globalAlpha = 1
     }
@@ -1796,7 +2409,7 @@ const drawEdges = (ctx, p, items = layout.items, cull = null, opt = {}) => {
         const it = arr[i]
         const kids = it.children
         if (!kids || !kids.length || kids.length > 48) continue
-        ctx.globalAlpha = it.alpha ?? 1
+        ctx.globalAlpha = itemAlpha(it)
         drawOne(it, kids[0])
         ctx.globalAlpha = 1
         drawn += 1
@@ -2090,11 +2703,11 @@ const clearCardCache = () => {
   CARD_CACHE.clear()
   cardCachePx = 0
 }
-const ensureCardEntry = (it, p, hover) => {
+const ensureCardEntry = (it, p, hover, withShadow = true) => {
   const scale = viewState.z * dpr
   if (!scale || scale <= 0) return null
   // 缓存 key 带缩放倍率（交互降采样 1x 与静止高清倍率可共存，避免来回清缓存重建）
-  const key = scale.toFixed(4) + '|' + it.node.id + '|' + (hover ? 'h' : 'n') + '|' + (it.node.type || '') + '|' + (it.depth || 0)
+  const key = scale.toFixed(4) + '|' + it.node.id + '|' + (hover ? 'h' : 'n') + '|' + (it.node.type || '') + '|' + (it.depth || 0) + '|' + (withShadow ? 's' : '0')
   let entry = CARD_CACHE.get(key)
   if (!entry || entry.w !== it.w || entry.h !== it.h) {
     const fake = { node: it.node, id: it.id, x: 0, y: 0, w: it.w, h: it.h, depth: it.depth, alpha: 1 }
@@ -2105,10 +2718,10 @@ const ensureCardEntry = (it, p, hover) => {
     cv.height = bh
     const c2 = cv.getContext('2d')
     c2.setTransform(scale, 0, 0, scale, CARD_PAD * scale, CARD_PAD * scale)
-    // 缓存始终按完整效果（含阴影）绘制，拖拽时直接复用
+    // 缓存按当前阴影开关绘制完整效果，拖拽时直接复用
     const prevFast = fastDraw, prevDisable = disableCardShadow
     fastDraw = false
-    disableCardShadow = false
+    disableCardShadow = !withShadow
     const savedRegions = textRegions.splice(0, textRegions.length)
     drawCard(c2, fake, p, hover)
     const rel = textRegions.splice(0, textRegions.length)
@@ -2295,7 +2908,7 @@ const draw = () => {
     const vis = []
     for (let i = 0; i < total; i++) {
       const it = items[i]
-      const al = it.alpha === undefined ? 1 : it.alpha
+      const al = itemAlpha(it)
       if (al <= 0.01) continue
       if (it.x + it.w < vx0 - M || it.x > vx1 + M || it.y + it.h < vy0 - M || it.y > vy1 + M) continue
       vis.push(it)
@@ -2305,14 +2918,14 @@ const draw = () => {
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     for (let i = 0; i < vis.length; i++) {
       const it = vis[i]
-      const entry = ensureCardEntry(it, p, it.id === hoverId.value)
-      const al = it.alpha ?? 1
+      const entry = ensureCardEntry(it, p, it.id === hoverId.value, shadowsOn.value)
+      const al = itemAlpha(it)
       if (entry) {
         if (al !== 1) ctx.globalAlpha = al
         blitCardEntry(ctx, it, entry)
         if (al !== 1) ctx.globalAlpha = 1
       } else {
-        ctx.save(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.translate(viewState.ox, viewState.oy); ctx.scale(z, z); ctx.globalAlpha = al; drawCard(ctx, it, p, it.id === hoverId.value); ctx.restore()
+        ctx.save(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.translate(viewState.ox, viewState.oy); ctx.scale(z, z); ctx.globalAlpha = al; disableCardShadow = !shadowsOn.value; drawCard(ctx, it, p, it.id === hoverId.value); disableCardShadow = false; ctx.restore()
       }
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
@@ -2321,7 +2934,7 @@ const draw = () => {
     ctx.scale(z, z)
     for (let i = 0; i < vis.length; i++) {
       const it = vis[i]
-      ctx.save(); ctx.globalAlpha = it.alpha ?? 1; drawToggle(ctx, it, p); ctx.restore()
+      ctx.save(); ctx.globalAlpha = itemAlpha(it); drawToggle(ctx, it, p); ctx.restore()
     }
     drawExitItems(ctx, p, z, 0, false)
     ctx.restore()
@@ -2337,7 +2950,7 @@ const draw = () => {
       const minH = 1 / z
       for (let i = 0; i < total; i += step) {
         const it = items[i]
-        const al = it.alpha === undefined ? 1 : it.alpha
+        const al = itemAlpha(it)
         if (al <= 0.01) continue
         if (it.x + it.w < vx0 || it.x > vx1 || it.y + it.h < vy0 || it.y > vy1) continue
         ctx.globalAlpha = al
@@ -2349,7 +2962,7 @@ const draw = () => {
       const list = visItems || items
       for (let i = 0; i < list.length; i++) {
         const it = list[i]
-        const al = it.alpha === undefined ? 1 : it.alpha
+        const al = itemAlpha(it)
         if (al <= 0.01) continue
         if (it.x + it.w < vx0 || it.x > vx1 || it.y + it.h < vy0 || it.y > vy1) continue
         ctx.globalAlpha = al
@@ -2360,7 +2973,7 @@ const draw = () => {
       const list = visItems || items
       for (let i = 0; i < list.length; i++) {
         const it = list[i]
-        const al = it.alpha === undefined ? 1 : it.alpha
+        const al = itemAlpha(it)
         if (al <= 0.01) continue
         if (it.x + it.w < vx0 || it.x > vx1 || it.y + it.h < vy0 || it.y > vy1) continue
         ctx.globalAlpha = al
@@ -2368,11 +2981,11 @@ const draw = () => {
       }
       ctx.globalAlpha = 1
     } else {
-      disableCardShadow = true
+      disableCardShadow = !shadowsOn.value
       const list = visItems || items
       for (let i = 0; i < list.length; i++) {
         const it = list[i]
-        const al = it.alpha === undefined ? 1 : it.alpha
+        const al = itemAlpha(it)
         if (al <= 0.01) continue
         if (it.x + it.w < vx0 || it.x > vx1 || it.y + it.h < vy0 || it.y > vy1) continue
         ctx.save(); ctx.globalAlpha = al; drawCard(ctx, it, p, it.id === hoverId.value); ctx.restore()
@@ -2388,7 +3001,7 @@ const draw = () => {
           const it = tlist[i]
           const nodeKids = it.node && it.node.children
           if (!nodeKids || !nodeKids.length) continue
-          const al2 = it.alpha === undefined ? 1 : it.alpha
+          const al2 = itemAlpha(it)
           if (al2 <= 0.01) continue
           if (it.x + it.w < vx0 || it.x > vx1 || it.y + it.h < vy0 || it.y > vy1) continue
           ctx.globalAlpha = al2
@@ -2451,6 +3064,7 @@ const onMiniDown = (e) => {
   e.preventDefault(); e.stopPropagation()
   hideTip()
   cancelViewAnim()
+  anchorHoldPan = false
   const jump = (ev) => {
     const el = miniEl.value
     if (!el || !miniState.s) return
@@ -2498,7 +3112,16 @@ const hitItem = (it, px, py) => {
 const hitTest = (px, py) => {
   const items = layout.items
   const idx = layout.index
-  if (idx && items.length > LARGE_GRAPH_LIMIT) {
+  // 索引命中：动画期间只有少量位移节点（sparseMoving）时同样可走索引，位移节点再单独检测
+  const hitByIndex = idx && items.length > LARGE_GRAPH_LIMIT && (!layoutAnim || (layout.moving && layout.moving.length * 20 < items.length))
+  if (hitByIndex) {
+    const mv = layoutAnim && layout.moving
+    if (mv && mv.length) {
+      for (let i = 0; i < mv.length; i++) {
+        const hit = hitItem(mv[i], px, py)
+        if (hit) return hit
+      }
+    }
     const isLR = idx.isLR
     const pos = isLR ? py : px
     for (let d = 0; d < idx.depths.length; d++) {
@@ -2523,7 +3146,7 @@ const hitTest = (px, py) => {
 const toggleNode = (n) => {
   hideTip()
   cancelViewAnim()
-  animAnchor = captureAnchor()
+  animAnchor = captureAnchor(n && n.id)
   const willOpen = !isExpanded(n)
   // 单条线展开：单任务展开 / 按单院校展开模式下，同层级（任务按 ref.level、院校按 school）只允许展开一个，展开新的自动收起其他
   const singleLineView = view.value === 'single' || view.value === 'school'
@@ -2541,8 +3164,10 @@ const toggleNode = (n) => {
     }
     treeSet.value.forEach(walk)
   }
-  expandedMap[n.id] = willOpen
-  computeLayout()
+  // 与默认展开状态一致时不写显式记录（保持状态签名稳定，便于命中布局缓存）
+  if (willOpen === !!n.defaultExpanded) delete expandedMap[n.id]
+  else expandedMap[n.id] = willOpen
+  computeLayout({ expandOnly: true, toggleNode: n, willOpen })
 }
 const getPos = (e) => { const r = canvasEl.value.getBoundingClientRect(); return { sx: e.clientX - r.left, sy: e.clientY - r.top } }
 // 拖拽快照：带 ±40% 视口外扩边距渲染当前画面，拖动时仅更新快照画布的 CSS transform（60fps 跟手），松手或超出安全边距时才重绘
@@ -2604,6 +3229,7 @@ const onWinMove = (e) => {
   const dy = e.clientY - drag.y
   if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true
   if (!drag.moved) return
+  anchorHoldPan = false
   fastDraw = true
   panX.value = drag.px + dx
   panY.value = drag.py + dy
@@ -2661,6 +3287,7 @@ const onCanvasLeave = () => { hoverId.value = ''; hoverToggle.value = false; hid
 const onCanvasWheel = (e) => {
   hideTip()
   cancelViewAnim()
+  anchorHoldPan = false
   if (dragSnap) { dropDragSnapshot(); fastDraw = false }
   const mult = e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? canvasH : 1)
   if (e.ctrlKey || e.metaKey) {
@@ -2715,13 +3342,29 @@ watch(treeSet, (trees) => {
   clearCardCache()
   resetExpansion(trees)
   nextTick(() => { computeLayout(); fitView(); requestDraw() })
-}, { immediate: true })
+})
 watch([direction], () => { nextTick(() => { computeLayout(); fitView(); requestDraw() }) })
 
 onMounted(() => {
   resizeCanvas()
-  computeLayout({ animate: false })
-  fitView(false, false)
+  // 大图首屏：把“构建节点树”和“计算布局”拆到两帧里做，避免单个任务超过 500ms 导致压测页 FPS 瞬间掉到个位数
+  const gdata = graphData.value || {}
+  const taskCnt = gdata.tasks ? gdata.tasks.length : 0
+  if (taskCnt > 20000) {
+    setTimeout(() => {
+      const trees = treeSet.value
+      if (!trees || !trees.length) return
+      requestAnimationFrame(() => {
+        if (!canvasEl.value) return
+        computeLayout({ animate: false })
+        fitView(false, false)
+        requestDraw()
+      })
+    }, 0)
+  } else {
+    computeLayout({ animate: false })
+    fitView(false, false)
+  }
   document.addEventListener('pointerdown', onDocClick)
   document.addEventListener('fullscreenchange', onGraphFsChange)
   const el = canvasEl.value
@@ -2754,7 +3397,7 @@ onMounted(() => {
   nextTick(() => { requestDraw() })
   if (F.value.flowDots) startFlow()
 })
-watch(() => [F.value.flowDots, F.value.cardImages], ([flow]) => {
+watch(() => [F.value.flowDots, F.value.cardImages, F.value.shadows], ([flow]) => {
   clearCardCache()
   if (flow) startFlow()
   else stopFlow()
@@ -3724,11 +4367,11 @@ const resetAll = () => {
           <button
             type="button"
             class="og-switch"
-            :class="{ 'is-on': featureState[it.key] }"
+            :class="{ 'is-on': featureOn(it) }"
             role="switch"
-            :aria-checked="featureState[it.key]"
+            :aria-checked="featureOn(it)"
             :aria-label="it.label"
-            @click="setFeature(it.key, !featureState[it.key])"
+            @click="setFeature(it.key, !featureOn(it))"
           ><span class="og-switch-dot" /></button>
         </div>
 

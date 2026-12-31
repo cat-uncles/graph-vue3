@@ -46,7 +46,7 @@
                 <tr><td>defaultSchool</td><td>String | Number</td><td>初始院校：'all' 全省 / 院校 id</td></tr>
                 <tr><td><code>&lt;task-graph&gt;</code> graph</td><td>Object</td><td>图谱数据（结构与 /admin/graph 返回一致）；导入后本地覆盖显示，prop 变化时恢复</td></tr>
                 <tr><td>@import</td><td>Event</td><td>导入完成后回传解析生成的图谱数据</td></tr>
-                <tr><td>features</td><td>Object</td><td>功能开关：<code>legend / flowDots / cardImages / export / import / exportFormats / directionSwitch</code></td></tr>
+                <tr><td>features</td><td>Object</td><td>功能开关：<code>legend / flowDots / cardImages / shadows / export / import / exportFormats / directionSwitch</code></td></tr>
                 <tr><td>fileResolver</td><td>Function</td><td><code>(file) =&gt; Promise&lt;{ mode, url, rawUrl, native }&gt;</code></td></tr>
                 <tr><td>FilePreviewDialog resolver</td><td>Function</td><td>同上（直接使用 FilePreviewDialog 时传入）</td></tr>
               </tbody>
@@ -60,6 +60,7 @@
                 <tr><td><code>legend</code></td><td>Boolean</td><td>true</td><td>左下角图例</td></tr>
                 <tr><td><code>flowDots</code></td><td>Boolean</td><td>true</td><td>连线流光点动画</td></tr>
                 <tr><td><code>cardImages</code></td><td>Boolean</td><td>true</td><td>异形卡片右侧插图</td></tr>
+                <tr><td><code>shadows</code></td><td>Boolean</td><td>true</td><td>节点融合阴影（大图 LOD 默认关闭，显式开启后大图也绘制）</td></tr>
                 <tr><td><code>export</code></td><td>Boolean</td><td>true</td><td>右上角导出按钮 / 导出弹窗</td></tr>
                 <tr><td><code>import</code></td><td>Boolean</td><td>true</td><td>右上角导入按钮 / 导入弹窗（模板下载 + Excel 导入）</td></tr>
                 <tr><td><code>exportFormats</code></td><td>Array</td><td>['svg','png','xlsx','xmind','pdf','word','json']</td><td>导出弹窗可用格式</td></tr>
